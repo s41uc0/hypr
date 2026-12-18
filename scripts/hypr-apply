@@ -41,7 +41,14 @@ QSLOG="$STATE/quickshell.log"
 start_qs() {
   qs -p "$QS" kill >/dev/null 2>&1 || true
   sleep 0.3
-  setsid qs -p "$QS" >"$QSLOG" 2>&1 </dev/null &
+  : > "$QSLOG"
+  if hyprctl version >/dev/null 2>&1; then
+    # started by hyprland itself, so it gets the session's environment and not this
+    # caller's (a stale PATH would make the prompt box run an old hypr-ai)
+    hyprctl dispatch "hl.dsp.exec_cmd(\"qs -p '$QS' >'$QSLOG' 2>&1\")" >/dev/null 2>&1
+  else
+    setsid qs -p "$QS" >"$QSLOG" 2>&1 </dev/null &
+  fi
   for _ in 1 2 3 4 5 6 7 8; do
     sleep 0.5
     grep -q 'Configuration Loaded' "$QSLOG" && return 0
