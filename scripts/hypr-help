@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Searchable list of every keybind, read from the running Hyprland, so it never
+# goes stale. Binds are described in hyprland.lua (a description starting with "."
+# is hidden: it belongs to the line above it).
+set -u
+
+mods() {
+  local m=$1 s=""
+  (( m & 64 )) && s+="SUPER + "
+  (( m & 4 ))  && s+="CTRL + "
+  (( m & 8 ))  && s+="ALT + "
+  (( m & 1 ))  && s+="SHIFT + "
+  printf '%s' "$s"
+}
+
+lines=$(
+  hyprctl binds -j | jq -r '.[]
+    | select((.description // "") | startswith(".") | not)
+    | [.modmask, .submap, .key, (if .description == "" then "(no description)" else .description end)]
+    | @tsv' |
+  while IFS=$'\t' read -r mask submap key desc; do
+    key=${key/mouse:272/left mouse}
+    key=${key/mouse:273/right mouse}
+    prefix=""
+    [ -n "$submap" ] && prefix="[$submap] "
+    printf '%-38s %s\n' "$prefix$(mods "$mask")$key" "$desc"
+  done
+)
+
+[ -n "$lines" ] || { notify-send "hypr-help" "no keybinds found: is Hyprland running?"; exit 1; }
+
+# enter / escape just closes it; typing filters
+printf '%s\n' "$lines" | fuzzel --dmenu --width 80 --lines 24 -p 'keys> ' >/dev/null

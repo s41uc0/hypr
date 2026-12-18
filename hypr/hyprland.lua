@@ -11,9 +11,8 @@ local menu       = "hyprlauncher"
 local lock       = "hyprlock"
 local screenshot = 'grim -g "$(slurp)" - | wl-copy -t image/png'
 
-hl.env("HYPRCURSOR_THEME", "rose-pine-hyprcursor")
-hl.env("HYPRCURSOR_SIZE", "32")
-hl.env("XCURSOR_SIZE", "32")
+hl.env("HYPRCURSOR_SIZE", "24")
+hl.env("XCURSOR_SIZE", "24")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
@@ -22,7 +21,7 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" 
 -- i3 exec_always -> run once at compositor start
 hl.on("hyprland.start", function()
     hl.exec_cmd("nm-applet --indicator")
-    hl.exec_cmd("waybar")     -- replaces i3bar/i3status
+    hl.exec_cmd("waybar -c $HOME/.config/hypr/waybar/config.jsonc -s $HOME/.config/hypr/waybar/style.css")
     hl.exec_cmd("mako")       -- notifications (used by hypr-ai)
 end)
 
@@ -64,81 +63,111 @@ for i, name in pairs(ws_names) do
     hl.workspace_rule({ workspace = tostring(i), default_name = name })
 end
 
+-- Every bind goes through bind(): its description is what `hypr-help` shows.
+-- A description starting with "." is hidden (it belongs to the line above it).
+local function bind(keys, dispatcher, desc, opts)
+    opts = opts or {}
+    opts.description = desc
+    return hl.bind(keys, dispatcher, opts)
+end
+
+-- the progress window of hypr-ai (SUPER+A): floating, so it never disturbs the layout
+hl.window_rule({
+    name  = "hypr-ai-window",
+    match = { class = "^dev\\.hypr\\.ai$" },
+    float = true,
+    size  = "900 520",
+    center = true,
+})
+
 ---------------------------------------------------------------- core binds
-hl.bind(mod .. " + Return",       hl.dsp.exec_cmd(terminal))
-hl.bind(mod .. " + " .. alt .. " + Q", hl.dsp.window.close())
-hl.bind(mod .. " + D",            hl.dsp.exec_cmd(menu))
-hl.bind(mod .. " + L",            hl.dsp.exec_cmd(lock))
-hl.bind("Print",                  hl.dsp.exec_cmd(screenshot))
+bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal")
+bind(mod .. " + " .. alt .. " + Q", hl.dsp.window.close(),     "close window")
+bind(mod .. " + D",                 hl.dsp.exec_cmd(menu),     "app launcher")
+bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")
+bind("Print",                       hl.dsp.exec_cmd(screenshot), "screenshot a region to the clipboard")
 
 -- AI config prompt: describe a change, Claude applies it (see hypr-ai)
-hl.bind(mod .. " + A", hl.dsp.exec_cmd("hypr-ai"))
+bind(mod .. " + A", hl.dsp.exec_cmd("hypr-ai"), "ask Claude to change this config")
+
+-- keybind help: rare chord on purpose, so it never collides with an app
+bind(mod .. " + CTRL + " .. alt .. " + H", hl.dsp.exec_cmd("hypr-help"), "show this keybind list")
 
 ---------------------------------------------------------------- audio / brightness
 local fn = { locked = true, repeating = true }
-hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 10%+"), fn)
-hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%-"), fn)
-hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
-hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
-hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl set +5%"), fn)
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), fn)
+bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 10%+"), "volume up", fn)
+bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%-"), "volume down", fn)
+bind("XF86AudioMute",         hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), "mute speakers", { locked = true })
+bind("XF86AudioMicMute",      hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), "mute microphone", { locked = true })
+bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl set +5%"), "brightness up", fn)
+bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), "brightness down", fn)
 
 ---------------------------------------------------------------- focus / move
-for _, d in ipairs({ "left", "right", "up", "down" }) do
-    local key = d:sub(1, 1):upper() .. d:sub(2)
-    hl.bind(mod .. " + " .. d,             hl.dsp.focus({ direction = d }))
-    hl.bind(mod .. " + SHIFT + " .. d,     hl.dsp.window.move({ direction = d }))
+for _, d in ipairs({ "up", "down" }) do
+    bind(mod .. " + " .. d,         hl.dsp.focus({ direction = d }),       "focus window " .. d)
+    bind(mod .. " + SHIFT + " .. d, hl.dsp.window.move({ direction = d }), "move window " .. d)
+end
+for _, d in ipairs({ "left", "right" }) do
+    bind(mod .. " + " .. alt .. " + " .. d, hl.dsp.focus({ direction = d }),       "focus window " .. d)
+    bind(mod .. " + SHIFT + " .. d,         hl.dsp.window.move({ direction = d }), "move window " .. d)
 end
 
 ---------------------------------------------------------------- splits / layouts (stacking, tabbed -> groups)
-hl.bind(mod .. " + SHIFT + H", hl.dsp.layout("preselect r"))
-hl.bind(mod .. " + SHIFT + V", hl.dsp.layout("preselect d"))
-hl.bind(mod .. " + SHIFT + D", hl.dsp.layout("togglesplit"))
-hl.bind(mod .. " + SHIFT + T", hl.dsp.group.toggle())
-hl.bind(mod .. " + SHIFT + S", hl.dsp.group.next())
-hl.bind(mod .. " + SHIFT + F", hl.dsp.window.fullscreen())
+bind(mod .. " + SHIFT + H", hl.dsp.layout("preselect r"), "next window opens to the right")
+bind(mod .. " + SHIFT + V", hl.dsp.layout("preselect d"), "next window opens below")
+bind(mod .. " + SHIFT + D", hl.dsp.layout("togglesplit"), "toggle split direction")
+bind(mod .. " + SHIFT + T", hl.dsp.group.toggle(),        "group windows as tabs (toggle)")
+bind(mod .. " + SHIFT + S", hl.dsp.group.next(),          "next tab in group")
+bind(mod .. " + SHIFT + F", hl.dsp.window.fullscreen(),   "fullscreen")
 
 ---------------------------------------------------------------- floating
-hl.bind(mod .. " + SHIFT + space", hl.dsp.window.float({ action = "toggle" }))
-hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })
-hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
+bind(mod .. " + SHIFT + space", hl.dsp.window.float({ action = "toggle" }), "toggle floating")
+bind(mod .. " + mouse:272", hl.dsp.window.drag(),   "drag window", { mouse = true })
+bind(mod .. " + mouse:273", hl.dsp.window.resize(), "resize window", { mouse = true })
 
 ---------------------------------------------------------------- scratchpad
-hl.bind(mod .. " + SHIFT + minus", hl.dsp.window.move({ workspace = "special:scratch" }))
-hl.bind(mod .. " + minus",         hl.dsp.workspace.toggle_special("scratch"))
+bind(mod .. " + SHIFT + minus", hl.dsp.window.move({ workspace = "special:scratch" }), "send window to scratchpad")
+bind(mod .. " + minus",         hl.dsp.workspace.toggle_special("scratch"),            "show/hide scratchpad")
 
 ---------------------------------------------------------------- workspaces
 for i = 1, 10 do
     local key = i % 10
-    hl.bind(mod .. " + " .. key,         hl.dsp.focus({ workspace = i }))
-    hl.bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
+    bind(mod .. " + " .. key,         hl.dsp.focus({ workspace = i }),       i == 1 and "go to workspace 1..0" or ".")
+    bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }), i == 1 and "move window to workspace 1..0" or ".")
 end
-hl.bind(mod .. " + " .. alt .. " + left",  hl.dsp.focus({ workspace = "e-1" }))
-hl.bind(mod .. " + " .. alt .. " + right", hl.dsp.focus({ workspace = "e+1" }))
 
 ---------------------------------------------------------------- WM control
-hl.bind(mod .. " + " .. alt .. " + C", hl.dsp.exec_cmd("hypr-apply"))   -- validated reload
-hl.bind(mod .. " + SHIFT + E", hl.dsp.exec_cmd(
-    [[test "$(printf 'No\nYes, exit Hyprland' | fuzzel --dmenu -p 'Exit? ')" = "Yes, exit Hyprland" && hyprctl dispatch 'hl.dsp.exit()']]))
+bind(mod .. " + " .. alt .. " + C", hl.dsp.exec_cmd("hypr-apply"), "validated config reload")
+bind(mod .. " + SHIFT + E", hl.dsp.exec_cmd(
+    [[test "$(printf 'No\nYes, exit Hyprland' | fuzzel --dmenu -p 'Exit? ')" = "Yes, exit Hyprland" && hyprctl dispatch 'hl.dsp.exit()']]),
+    "exit Hyprland (asks first)")
 
 ---------------------------------------------------------------- resize mode (SUPER+R)
-hl.bind(mod .. " + R", hl.dsp.submap("resize"))
+bind(mod .. " + R", hl.dsp.submap("resize"), "resize mode (arrows, Return/Escape to leave)")
 hl.define_submap("resize", "reset", function()
-    hl.bind("left",  hl.dsp.window.resize({ x = -40, y = 0,  relative = true }), { repeating = true })
-    hl.bind("right", hl.dsp.window.resize({ x = 40,  y = 0,  relative = true }), { repeating = true })
-    hl.bind("up",    hl.dsp.window.resize({ x = 0,   y = -40, relative = true }), { repeating = true })
-    hl.bind("down",  hl.dsp.window.resize({ x = 0,   y = 40,  relative = true }), { repeating = true })
-    hl.bind("Return", hl.dsp.submap("reset"))
-    hl.bind("Escape", hl.dsp.submap("reset"))
+    bind("left",  hl.dsp.window.resize({ x = -40, y = 0,   relative = true }), "narrower", { repeating = true })
+    bind("right", hl.dsp.window.resize({ x = 40,  y = 0,   relative = true }), "wider",    { repeating = true })
+    bind("up",    hl.dsp.window.resize({ x = 0,   y = -40, relative = true }), "shorter",  { repeating = true })
+    bind("down",  hl.dsp.window.resize({ x = 0,   y = 40,  relative = true }), "taller",   { repeating = true })
+    bind("Return", hl.dsp.submap("reset"), "leave resize mode")
+    bind("Escape", hl.dsp.submap("reset"), "leave resize mode")
 end)
 
 ---------------------------------------------------------------- session mode (SUPER+S)
-hl.bind(mod .. " + S", hl.dsp.submap("session"))
+bind(mod .. " + S", hl.dsp.submap("session"), "session mode (lock, exit, reboot, poweroff)")
 hl.define_submap("session", "reset", function()
-    hl.bind("L",       hl.dsp.exec_cmd(lock))
-    hl.bind("E",       hl.dsp.exit())
-    hl.bind("SHIFT + R", hl.dsp.exec_cmd("systemctl reboot"))
-    hl.bind("SHIFT + S", hl.dsp.exec_cmd("systemctl poweroff -i"))
-    hl.bind("Return",  hl.dsp.submap("reset"))
-    hl.bind("Escape",  hl.dsp.submap("reset"))
+    bind("L",         hl.dsp.exec_cmd(lock),                  "lock")
+    bind("E",         hl.dsp.exit(),                          "exit Hyprland")
+    bind("SHIFT + R", hl.dsp.exec_cmd("systemctl reboot"),    "reboot")
+    bind("SHIFT + S", hl.dsp.exec_cmd("systemctl poweroff -i"), "power off")
+    bind("Return",    hl.dsp.submap("reset"),                 "leave session mode")
+    bind("Escape",    hl.dsp.submap("reset"),                 "leave session mode")
 end)
+
+---------------------------------------------------------------- workspaces: SUPER + left/right
+bind(mod .. " + left",  hl.dsp.focus({ workspace = "e-1" }), "previous workspace")
+bind(mod .. " + right", hl.dsp.focus({ workspace = "e+1" }), "next workspace")
+
+---------------------------------------------------------------- touchpad gestures
+-- 3 fingers left/right: switch workspace (same as SUPER + left/right)
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })

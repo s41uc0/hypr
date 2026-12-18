@@ -1,4 +1,4 @@
-# The two scripts, built against the hyprland and claude-code of whoever uses them.
+# The scripts, built against the hyprland and claude-code of whoever uses them.
 { pkgs, hyprland ? pkgs.hyprland }:
 rec {
   hypr-apply = pkgs.writeShellApplication {
@@ -9,7 +9,13 @@ rec {
 
   hypr-ai = pkgs.writeShellApplication {
     name = "hypr-ai";
-    runtimeInputs = with pkgs; [ hyprland hypr-apply fuzzel libnotify gawk coreutils claude-code ];
+    runtimeInputs = with pkgs; [ hyprland hypr-apply fuzzel libnotify gawk jq coreutils claude-code ];
     text = builtins.readFile ../scripts/hypr-ai;
+  };
+
+  hypr-help = pkgs.writeShellApplication {
+    name = "hypr-help";
+    runtimeInputs = with pkgs; [ hyprland fuzzel jq libnotify coreutils ];
+    text = builtins.readFile ../scripts/hypr-help;
   };
 }

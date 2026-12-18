@@ -1,0 +1,37 @@
+/* one muted palette, no colour per module; the accent is the Hyprland border colour */
+* {
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 13px;
+  border: none;
+  border-radius: 0;
+  min-height: 0;
+}
+
+window#waybar {
+  background: #2e3440;
+  color: #d8dee9;
+}
+
+/* modules: even, generous spacing */
+#cpu, #memory, #temperature, #disk, #pulseaudio, #tray {
+  padding: 0 14px;
+  background: transparent;
+  color: #d8dee9;
+}
+
+#temperature.critical { color: #ffffff; font-weight: bold; }
+#pulseaudio.muted     { color: #6c7689; }
+
+/* workspaces */
+#workspaces { margin-left: 6px; }
+#workspaces button {
+  padding: 0 10px;
+  color: #6c7689;
+  background: transparent;
+  box-shadow: none;
+}
+#workspaces button:hover  { background: #3b4252; color: #d8dee9; }
+#workspaces button.active { color: #ffffff; border-bottom: 2px solid #81a1c1; }
+#workspaces button.urgent { color: #ffffff; background: #4c566a; }
+
+tooltip { background: #3b4252; color: #d8dee9; border: 1px solid #4c566a; }

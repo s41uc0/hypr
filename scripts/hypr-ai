@@ -1,43 +1,70 @@
 #!/usr/bin/env bash
-# SUPER+A: prompt for a change, let Claude Code edit ~/.config/hypr/hyprland.lua,
-# validate/reload, auto-rollback on failure, feed errors back to Claude.
+# SUPER+A: ask for a change, then watch Claude make it in a floating window.
+# Claude edits the config, hypr-apply validates/reloads, a failure rolls back and
+# the error goes back to Claude.
+#   hypr-ai ["what to change"]
+# HYPR_AI_TERM: terminal command line that runs the rest, default for ghostty;
+# its window class must be dev.hypr.ai (the window rule in hyprland.lua floats it).
 set -u
 DIR="${HYPR_DIR:-$HOME/.config/hypr}"
 CONF="$DIR/hyprland.lua"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai"
 GOOD="$STATE/last-good.lua"
-mkdir -p "$STATE"
-MODEL="${HYPR_AI_MODEL:-sonnet}"
 LOG="$STATE/hypr-ai.log"
-mkdir -p "$(dirname "$LOG")"
+MODEL="${HYPR_AI_MODEL:-sonnet}"
+TERM_CMD="${HYPR_AI_TERM:-ghostty --class=dev.hypr.ai --title=hypr-ai -e}"
+mkdir -p "$STATE"
 
-prompt="${1:-$(fuzzel --dmenu --lines 0 --width 70 -p 'hypr> ' </dev/null)}"
-[ -z "$prompt" ] && exit 0
+# step 1: ask, then reopen ourselves in a window
+if [ "${1:-}" != "--run" ]; then
+  prompt="${1:-$(fuzzel --dmenu --lines 0 --width 70 -p 'hypr> ' </dev/null)}"
+  [ -z "$prompt" ] && exit 0
+  # shellcheck disable=SC2086
+  exec $TERM_CMD "$0" --run "$prompt"
+fi
 
+# step 2 (in the window): do the work and show it
+prompt="$2"
+cd "$DIR" || exit 1
 [ -f "$GOOD" ] || cp "$CONF" "$GOOD"
 cp "$CONF" "$GOOD.pre"   # snapshot for guaranteed rollback
 
-notify-send -t 2000 "Hypr AI" "Working: $prompt"
+bold=$'\e[1m'; dim=$'\e[2m'; off=$'\e[0m'
+printf '%s%s%s\n\n' "$bold" "$prompt" "$off"
 
 HSHARE="$(dirname "$(dirname "$(readlink -f "$(command -v Hyprland)")")")/share/hypr"
-SYS="You edit the user's Hyprland config $CONF (Lua, hl.* API, Hyprland $(Hyprland --version | head -1 | awk '{print $2}')). API reference: $HSHARE/hyprland.lua (example) and $HSHARE/stubs/hl.meta.lua (all functions/options): grep them instead of guessing. \
-Only modify files in $DIR. Make the smallest change that satisfies the request; keep existing comments/structure. \
+SYS="You edit the user's Hyprland setup in $DIR (config: $CONF, Lua, hl.* API, Hyprland $(Hyprland --version | head -1 | awk '{print $2}')). API reference: $HSHARE/hyprland.lua (example) and $HSHARE/stubs/hl.meta.lua (all functions/options): grep them instead of guessing. \
+Only modify files in $DIR. Make the smallest change that satisfies the request; keep existing comments/structure. Give every new keybind a description via the bind() helper in hyprland.lua (hypr-help lists them). \
 After every edit run: hypr-apply . If it prints HYPR CONFIG ERROR, read the error, fix the config and run hypr-apply again (max 3 attempts). \
 Finish with ONE short sentence describing what changed."
 
-cd "$DIR" || exit 1
-result=$(HYPR_MSG="ai: $prompt" claude -p "$prompt" \
+raw="$STATE/last-run.jsonl"
+HYPR_MSG="ai: $prompt" claude -p "$prompt" \
   --model "$MODEL" --add-dir "$HSHARE" \
   --append-system-prompt "$SYS" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
-  --max-turns 15 2>&1)
+  --max-turns 15 --output-format stream-json --verbose 2>&1 |
+  tee "$raw" |
+  jq -r --unbuffered --arg dim "$dim" --arg off "$off" '
+    select(.type == "assistant") | .message.content[]?
+    | if .type == "text" then .text
+      elif .type == "tool_use" then
+        $dim + "▸ " + .name + " " + (.input.file_path // .input.command // .input.pattern // .input.url // "") + $off
+      else empty end' 2>/dev/null
+
+result=$(jq -rs '[.[] | select(.type == "result")] | last | .result // ""' "$raw" 2>/dev/null)
 printf '[%s] %s\n%s\n\n' "$(date -Is)" "$prompt" "$result" >> "$LOG"
 
-# Final safety net: whatever Claude did, the live config must validate
+# final safety net: whatever Claude did, the live config must validate
+echo
 if ! hypr-apply >/dev/null 2>&1; then
   cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
-  notify-send -u critical "Hypr AI failed — rolled back" "$(printf '%s' "$result" | tail -n 3)"
+  notify-send -u critical "Hypr AI failed, rolled back" "$(printf '%s' "$result" | tail -n 3)"
+  printf '%sFailed: rolled back to the previous config. Press enter to close.%s\n' "$bold" "$off"
+  read -r _
   exit 1
 fi
-notify-send "Hypr AI" "$(printf '%s' "$result" | tail -n 2)"
+notify-send "Hypr AI" "$result"
+printf '%sDone. Closing in 4s...%s\n' "$bold" "$off"
+sleep 4

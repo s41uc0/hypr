@@ -1,0 +1,23 @@
+// Top bar. Edit freely (or ask Claude with SUPER+A); waybar reloads on SIGUSR2.
+{
+  "layer": "top",
+  "position": "top",
+  "height": 30,
+  "spacing": 0,
+
+  "modules-left": ["hyprland/workspaces"],
+  "modules-right": ["cpu", "memory", "temperature", "disk", "pulseaudio", "tray"],
+
+  "hyprland/workspaces": {
+    "format": "{id}",
+    "persistent-workspaces": { "*": 5 },
+    "on-click": "activate"
+  },
+  "cpu":         { "format": "CPU {usage}%", "interval": 3 },
+  "memory":      { "format": "RAM {percentage}%", "interval": 3, "tooltip-format": "{used:0.1f} / {total:0.1f} GiB" },
+  "temperature": { "format": "TEMP {temperatureC}°C", "critical-threshold": 85, "interval": 5 },
+  "disk":        { "format": "DISK {percentage_used}%", "path": "/", "interval": 60 },
+  "pulseaudio":  { "format": "VOL {volume}%", "format-muted": "VOL muted", "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
+  // applets (network, bluetooth, ...) live here; click the network icon for wifi
+  "tray":        { "spacing": 14, "icon-size": 16 }
+}
