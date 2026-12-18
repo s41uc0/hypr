@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Validate + apply the Hyprland config. On failure, restore the last good
+# config and print the error (stdout + stderr) so a caller (Claude) can fix it.
+# Exit 0 = applied, 1 = rejected (previous config restored).
+set -u
+DIR="${HYPR_DIR:-$HOME/.config/hypr}"
+CONF="$DIR/hyprland.lua"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai"
+GOOD="$STATE/last-good.lua"
+mkdir -p "$STATE"
+fail() {
+  echo "HYPR CONFIG ERROR:"; printf '%s\n' "$1"
+  if [ -f "$GOOD" ]; then cp "$GOOD" "$CONF"; echo "(restored previous working config)"; fi
+  command -v notify-send >/dev/null && notify-send -u critical "Hyprland config rejected" "$1"
+  exit 1
+}
+
+# 1. Static check (works without touching the running compositor)
+out=$(Hyprland --verify-config -c "$CONF" 2>&1); rc=$?
+if [ $rc -ne 0 ]; then
+  fail "$(printf '%s\n' "$out" | sed -n '/Config parsing result/,$p')"
+fi
+
+# 2. Live reload, then ask the running instance for config errors
+if hyprctl version >/dev/null 2>&1; then
+  hyprctl reload >/dev/null 2>&1
+  sleep 0.3
+  errs=$(hyprctl configerrors 2>&1)
+  if [ -n "$errs" ] && ! printf '%s' "$errs" | grep -qi '^no errors'; then
+    cp "$GOOD" "$CONF" 2>/dev/null && hyprctl reload >/dev/null 2>&1
+    fail "$errs"
+  fi
+fi
+
+cp "$CONF" "$GOOD"
+
+# history: inside a repo the human reviews and commits; a plain directory gets its own repo
+if git -C "$DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  :
+else
+  git -C "$DIR" init -q
+  git -C "$DIR" add -A
+  git -C "$DIR" -c user.name=hypr-ai -c user.email=hypr-ai@localhost commit -qm "${HYPR_MSG:-config change}" || true
+fi
+echo "OK: config applied"

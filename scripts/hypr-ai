@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# SUPER+A: prompt for a change, let Claude Code edit ~/.config/hypr/hyprland.lua,
+# validate/reload, auto-rollback on failure, feed errors back to Claude.
+set -u
+DIR="${HYPR_DIR:-$HOME/.config/hypr}"
+CONF="$DIR/hyprland.lua"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai"
+GOOD="$STATE/last-good.lua"
+mkdir -p "$STATE"
+MODEL="${HYPR_AI_MODEL:-sonnet}"
+LOG="$STATE/hypr-ai.log"
+mkdir -p "$(dirname "$LOG")"
+
+prompt="${1:-$(fuzzel --dmenu --lines 0 --width 70 -p 'hypr> ' </dev/null)}"
+[ -z "$prompt" ] && exit 0
+
+[ -f "$GOOD" ] || cp "$CONF" "$GOOD"
+cp "$CONF" "$GOOD.pre"   # snapshot for guaranteed rollback
+
+notify-send -t 2000 "Hypr AI" "Working: $prompt"
+
+HSHARE="$(dirname "$(dirname "$(readlink -f "$(command -v Hyprland)")")")/share/hypr"
+SYS="You edit the user's Hyprland config $CONF (Lua, hl.* API, Hyprland $(Hyprland --version | head -1 | awk '{print $2}')). API reference: $HSHARE/hyprland.lua (example) and $HSHARE/stubs/hl.meta.lua (all functions/options): grep them instead of guessing. \
+Only modify files in $DIR. Make the smallest change that satisfies the request; keep existing comments/structure. \
+After every edit run: hypr-apply . If it prints HYPR CONFIG ERROR, read the error, fix the config and run hypr-apply again (max 3 attempts). \
+Finish with ONE short sentence describing what changed."
+
+cd "$DIR" || exit 1
+result=$(HYPR_MSG="ai: $prompt" claude -p "$prompt" \
+  --model "$MODEL" --add-dir "$HSHARE" \
+  --append-system-prompt "$SYS" \
+  --permission-mode acceptEdits \
+  --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
+  --max-turns 15 2>&1)
+printf '[%s] %s\n%s\n\n' "$(date -Is)" "$prompt" "$result" >> "$LOG"
+
+# Final safety net: whatever Claude did, the live config must validate
+if ! hypr-apply >/dev/null 2>&1; then
+  cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
+  notify-send -u critical "Hypr AI failed — rolled back" "$(printf '%s' "$result" | tail -n 3)"
+  exit 1
+fi
+notify-send "Hypr AI" "$(printf '%s' "$result" | tail -n 2)"

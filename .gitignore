@@ -1,0 +1,8 @@
+# local, not part of the project
+/config
+/config.lock
+/idea.txt
+/.claude/
+/.*
+!/.gitignore
+result
