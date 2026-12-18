@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# SUPER+A: ask for a change, then watch Claude make it in a floating window.
-# Claude edits the config, hypr-apply validates/reloads, a failure rolls back and
-# the error goes back to Claude.
-#   hypr-ai ["what to change"]
-# HYPR_AI_TERM: terminal command line that runs the rest, default for ghostty;
-# its window class must be dev.hypr.ai (the window rule in hyprland.lua floats it).
+# SUPER+A: ask for a change, then work on it with Claude in a tiled terminal.
+#   hypr-ai ["what to change"]   ask (quickshell prompt, else fuzzel), then open the tile
+#   hypr-ai --run "what to change"   the work itself, inside the tile
+# Every change is validated and reloaded by hypr-apply and rolled back when it fails (the
+# error goes back to Claude). After each change there are 5 seconds to press a key and
+# carry on in the same session; without a key the tile closes.
 set -u
 DIR="${HYPR_DIR:-$HOME/.config/hypr}"
 CONF="$DIR/hyprland.lua"
@@ -21,81 +21,82 @@ MODEL="$HYPR_AI_MODEL"
 TERM_CMD="${HYPR_AI_TERM:-ghostty --class=dev.hypr.ai --title=hypr-ai -e}"
 mkdir -p "$STATE"
 
-# step 1: ask, then reopen ourselves in a window
+# step 1: ask, then reopen ourselves in a tile
 if [ "${1:-}" != "--run" ]; then
-  # the quickshell prompt, when the shell is running
-  if [ -z "${1:-}" ] && qs -p "$DIR/quickshell" ipc call ai toggle >/dev/null 2>&1; then exit 0; fi
-  # shellcheck disable=SC2086
-  prompt="${1:-$(fuzzel --dmenu $HYPR_AI_FUZZEL_ARGS -p "$HYPR_AI_PROMPT" </dev/null)}"
+  prompt="${1:-}"
+  if [ -z "$prompt" ]; then
+    # the quickshell prompt box asks, then calls us again with the text
+    if qs -p "$DIR/quickshell" ipc call ai toggle >/dev/null 2>&1; then exit 0; fi
+    # shellcheck disable=SC2086
+    prompt=$(fuzzel --dmenu $HYPR_AI_FUZZEL_ARGS -p "$HYPR_AI_PROMPT" </dev/null)
+  fi
   [ -z "$prompt" ] && exit 0
   # shellcheck disable=SC2086
   exec $TERM_CMD "$0" --run "$prompt"
 fi
 
-# step 2 (in the window): do the work and show it
-prompt="$2"
+# step 2 (in the tile): the session
+text="$2"
+sid=$(cat /proc/sys/kernel/random/uuid)
 cd "$DIR" || exit 1
 [ -f "$GOOD" ] || cp "$CONF" "$GOOD"
-cp "$CONF" "$GOOD.pre"   # snapshot for guaranteed rollback
-printf '[%s] %s\n' "$(date -Is)" "$prompt" >> "$LOG"   # logged first: a run that dies still leaves a trace
 
 bold=$'\e[1m'; dim=$'\e[2m'; off=$'\e[0m'
-if [ -n "${HYPR_AI_UI:-}" ]; then
-  # started by the quickshell overlay, detached from it (it restarts whenever the UI
-  # changes): everything goes to a file the overlay follows, ending in a marker line
-  bold=""; dim=""; off=""
-  LIVE="$STATE/live.log"
-  : > "$LIVE"
-  exec >"$LIVE" 2>&1
-  finished=""
-  trap '[ -n "$finished" ] || echo "[[hypr-ai: failed]]"' EXIT
-fi
-printf '%s%s%s\n\n' "$bold" "$prompt" "$off"
 
 HSHARE="$(dirname "$(dirname "$(readlink -f "$(command -v Hyprland)")")")/share/hypr"
 QSQML="$(dirname "$(dirname "$(readlink -f "$(command -v qs)")")")/lib/qt-6/qml/Quickshell"
 SYS="You edit the user's Hyprland setup in $DIR (config: $CONF, Lua, hl.* API, Hyprland $(Hyprland --version | head -1 | awk '{print $2}')). API reference: $HSHARE/hyprland.lua (example) and $HSHARE/stubs/hl.meta.lua (all functions/options): grep them instead of guessing. \
-Only modify files in $DIR. The desktop UI (bar, notifications, the SUPER+A prompt, the keybind help) is Quickshell QML in $DIR/quickshell: shell.qml, Bar.qml, Theme.qml (palette) and so on; new components must be listed in its qmldir. Quickshell type definitions to grep: $QSQML (*.qmltypes), docs: https://quickshell.org/docs/. hypr-apply restarts quickshell and rolls the QML back when it fails to load, so always finish with it.  Settings of the SUPER+A prompt box itself (its prompt text, size, model) are in $DIR/hypr-ai.conf: change that file for such requests. Make the smallest change that satisfies the request; keep existing comments/structure. Give every new keybind a description via the bind() helper in hyprland.lua (hypr-help lists them). \
+Only modify files in $DIR. The desktop UI (bar, notifications, the SUPER+A prompt, the keybind help) is Quickshell QML in $DIR/quickshell: shell.qml, Bar.qml, Theme.qml (palette) and so on; new components must be listed in its qmldir. Quickshell type definitions to grep: $QSQML (*.qmltypes), docs: https://quickshell.org/docs/. hypr-apply restarts quickshell when its QML changed and rolls the QML back when it fails to load, so always finish with it. Settings of the SUPER+A prompt box itself (its prompt text, size, model) are in $DIR/hypr-ai.conf: change that file for such requests. Make the smallest change that satisfies the request; keep existing comments/structure. Give every new keybind a description via the bind() helper in hyprland.lua (hypr-help lists them). \
 After every edit run: hypr-apply . If it prints HYPR CONFIG ERROR, read the error, fix the config and run hypr-apply again (max 3 attempts). \
 Autostart entries (hl.on(\"hyprland.start\")) only run at login: after adding or changing one, also start it now with hyprctl dispatch (hl.dsp.exec_cmd(...)), and check with pgrep that it runs; if a program is not installed, say so instead of guessing (installed packages come from the NixOS config, not from this directory). \
 Finish with ONE short sentence describing what changed."
 
 raw="$STATE/last-run.jsonl"
-HYPR_MSG="ai: $prompt" claude -p "$prompt" \
-  --model "$MODEL" --add-dir "$HSHARE" --add-dir "$QSQML" \
-  --append-system-prompt "$SYS" \
-  --permission-mode acceptEdits \
-  --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
-  --settings '{"sandbox":{"enabled":false}}' \
-  --max-turns 15 --output-format stream-json --verbose </dev/null 2>&1 |
-  tee "$raw" |
-  jq -r --unbuffered --arg dim "$dim" --arg off "$off" '
-    select(.type == "assistant") | .message.content[]?
-    | if .type == "text" then .text
-      elif .type == "tool_use" then
-        $dim + "▸ " + .name + " " + (.input.file_path // .input.command // .input.pattern // .input.url // "") + $off
-      else empty end' 2>/dev/null
 
-result=$(jq -rs '[.[] | select(.type == "result")] | last | .result // ""' "$raw" 2>/dev/null)
-printf '%s\n\n' "$result" >> "$LOG"
+# one request to claude: turn "text" first|again
+turn() {
+  local session
+  if [ "$2" = first ]; then session=(--session-id "$sid"); else session=(--resume "$sid"); fi
+  cp "$CONF" "$GOOD.pre"   # snapshot for guaranteed rollback
+  printf '[%s] %s\n' "$(date -Is)" "$1" >> "$LOG"   # logged first: a run that dies still leaves a trace
+  printf '\n%s%s%s\n\n' "$bold" "$1" "$off"
 
-# final safety net: whatever Claude did, the live config must validate
-echo
-if ! hypr-apply >/dev/null 2>&1; then
-  cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
-  notify-send -u critical "Hypr AI failed, rolled back" "$(printf '%s' "$result" | tail -n 3)"
-  if [ -n "${HYPR_AI_UI:-}" ]; then
-    finished=1; echo "[[hypr-ai: failed]]"
-  else
-    printf '%sFailed: rolled back to the previous config. Press enter to close.%s\n' "$bold" "$off"
-    read -r _
+  HYPR_MSG="ai: $1" claude -p "$1" "${session[@]}" \
+    --model "$MODEL" --add-dir "$HSHARE" --add-dir "$QSQML" \
+    --append-system-prompt "$SYS" \
+    --permission-mode acceptEdits \
+    --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
+    --settings '{"sandbox":{"enabled":false}}' \
+    --max-turns 15 --output-format stream-json --verbose </dev/null 2>&1 |
+    tee "$raw" |
+    jq -r --unbuffered --arg dim "$dim" --arg off "$off" '
+      select(.type == "assistant") | .message.content[]?
+      | if .type == "text" then .text
+        elif .type == "tool_use" then
+          $dim + "▸ " + .name + " " + (.input.file_path // .input.command // .input.pattern // .input.url // "") + $off
+        else empty end' 2>/dev/null
+
+  local result
+  result=$(jq -rs '[.[] | select(.type == "result")] | last | .result // ""' "$raw" 2>/dev/null)
+  printf '%s\n\n' "$result" >> "$LOG"
+
+  # final safety net: whatever Claude did, the live config must validate
+  echo
+  if ! hypr-apply >/dev/null 2>&1; then
+    cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
+    notify-send -u critical "Hypr AI failed, rolled back" "$(printf '%s' "$result" | tail -n 3)"
+    printf '%sFailed: rolled back to the previous config.%s\n' "$bold" "$off"
+    return 1
   fi
-  exit 1
-fi
-notify-send "Hypr AI" "$result"
-if [ -n "${HYPR_AI_UI:-}" ]; then
-  finished=1; echo "[[hypr-ai: done]]"
-else
-  printf '%sDone. Closing in 4s...%s\n' "$bold" "$off"
-  sleep 4
-fi
+  notify-send "Hypr AI" "$result"
+}
+
+turn "$text" first
+while :; do
+  printf '\n%sPress any key within 5s to continue this session...%s ' "$dim" "$off"
+  read -rsn1 -t 5 _ || break
+  echo
+  read -rep "✦ " text || break
+  [ -n "$text" ] || break
+  turn "$text" again
+done

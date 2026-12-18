@@ -2,5 +2,7 @@ singleton Theme Theme.qml
 Bar Bar.qml
 Stat Stat.qml
 Notifications Notifications.qml
+singleton Notifs Notifs.qml
+NotificationCard NotificationCard.qml
 AiPrompt AiPrompt.qml
 Help Help.qml

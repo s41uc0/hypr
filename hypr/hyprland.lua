@@ -75,15 +75,6 @@ local function bind(keys, dispatcher, desc, opts)
     return hl.bind(keys, dispatcher, opts)
 end
 
--- the progress window of hypr-ai (SUPER+A): floating, so it never disturbs the layout
-hl.window_rule({
-    name  = "hypr-ai-window",
-    match = { class = "^dev\\.hypr\\.ai$" },
-    float = true,
-    size  = "900 520",
-    center = true,
-})
-
 ---------------------------------------------------------------- core binds
 bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal")
 bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
@@ -92,7 +83,8 @@ bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")
 bind("Print",                       hl.dsp.exec_cmd(screenshot), "screenshot a region to the clipboard")
 
 -- AI config prompt: describe a change, Claude applies it (see hypr-ai)
-bind(mod .. " + A", hl.dsp.exec_cmd("hypr-ai"), "ask Claude to change this config")
+bind(mod .. " + A", hl.dsp.exec_cmd("hypr-ai"), "ask Claude to change this config (opens a tiled session)")
+bind(mod .. " + N", hl.dsp.exec_cmd("qs ipc call notifications toggle"), "notification centre")
 
 -- keybind help: rare chord on purpose, so it never collides with an app
 bind(mod .. " + CTRL + " .. alt .. " + H", hl.dsp.exec_cmd("hypr-help"), "show this keybind list")

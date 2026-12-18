@@ -49,6 +49,17 @@ Variants {
 
         PwObjectTracker { objects: [bar.sink] }
 
+        SystemClock { id: clock; precision: SystemClock.Minutes }
+
+        // middle: date and time
+        Text {
+            anchors.centerIn: parent
+            text: Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
+            color: Theme.bright
+            font.family: Theme.font
+            font.pixelSize: Theme.fontSize
+        }
+
         // left: workspaces (at least 5, more when you use them)
         RowLayout {
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom; leftMargin: 6 }
@@ -104,6 +115,15 @@ Variants {
                         const v = bar.sink.audio.volume + (w.angleDelta.y > 0 ? 0.05 : -0.05)
                         bar.sink.audio.volume = Math.max(0, Math.min(2, v))
                     }
+                }
+            }
+
+            Stat {
+                text: "" + (Notifs.count > 0 ? " " + Notifs.count : "")
+                color: Notifs.count > 0 ? Theme.bright : Theme.dim
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: Notifs.centreOpen = !Notifs.centreOpen
                 }
             }
 
