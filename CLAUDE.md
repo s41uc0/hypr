@@ -4,7 +4,7 @@ Hyprland (Lua config, 0.57+) ported from an i3 config, with a Quickshell desktop
 - `hypr/quickshell/` – the UI, as Quickshell QML: `Bar.qml`, `Notifications.qml` (notification daemon), `AiPrompt.qml` (SUPER+A), `Help.qml` (SUPER+CTRL+ALT+H), `Theme.qml` (palette). New components must be listed in `qmldir`. Overlays are toggled with `qs ipc call ai|help toggle`.
 - `hypr/hypr-ai.conf` – settings of the SUPER+A prompt (fuzzel fallback).
 - `hypr/waybar/` – the old bar, kept as a fallback.
-- `scripts/hypr-ai` – SUPER+A: Quickshell prompt box (fuzzel when the shell is down) asks, then a tiled kitty runs headless `claude -p` turns in one session (`--session-id`/`--resume`); after each change 5s to press a key to continue. `hypr-apply` validates, reloads and rolls back after every turn.
+- `scripts/hypr-ai` – SUPER+A: Quickshell prompt box (fuzzel when the shell is down) asks, then a tiled kitty runs headless `claude -p` turns in one session (`--session-id`/`--resume`); after each change HYPR_AI_WAIT (10s) seconds to press HYPR_AI_CONTINUE_KEY (c) to continue; both are in hypr-ai.conf. `hypr-apply` validates, reloads and rolls back after every turn.
 - `scripts/hypr-apply` – `Hyprland --verify-config`, `hyprctl reload`, `hyprctl configerrors`, then restarts quickshell and checks it loaded (a failed hot reload stays broken). Restores the last good copy (in ~/.local/state/hypr-ai) and prints the error on failure.
 - `scripts/hypr-help` – opens the Quickshell help overlay (fuzzel fallback).
 - `flake.nix` – `packages.<system>.{hypr-ai,hypr-apply,hypr-help}`, `lib.packagesFor { pkgs; hyprland; quickshell; }`
