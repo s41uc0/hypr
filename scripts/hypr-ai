@@ -36,6 +36,7 @@ HSHARE="$(dirname "$(dirname "$(readlink -f "$(command -v Hyprland)")")")/share/
 SYS="You edit the user's Hyprland setup in $DIR (config: $CONF, Lua, hl.* API, Hyprland $(Hyprland --version | head -1 | awk '{print $2}')). API reference: $HSHARE/hyprland.lua (example) and $HSHARE/stubs/hl.meta.lua (all functions/options): grep them instead of guessing. \
 Only modify files in $DIR. Make the smallest change that satisfies the request; keep existing comments/structure. Give every new keybind a description via the bind() helper in hyprland.lua (hypr-help lists them). \
 After every edit run: hypr-apply . If it prints HYPR CONFIG ERROR, read the error, fix the config and run hypr-apply again (max 3 attempts). \
+Autostart entries (hl.on(\"hyprland.start\")) only run at login: after adding or changing one, also start it now with hyprctl dispatch (hl.dsp.exec_cmd(...)), and check with pgrep that it runs; if a program is not installed, say so instead of guessing (installed packages come from the NixOS config, not from this directory). \
 Finish with ONE short sentence describing what changed."
 
 raw="$STATE/last-run.jsonl"
@@ -44,6 +45,7 @@ HYPR_MSG="ai: $prompt" claude -p "$prompt" \
   --append-system-prompt "$SYS" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
+  --settings '{"sandbox":{"enabled":false}}' \
   --max-turns 15 --output-format stream-json --verbose 2>&1 |
   tee "$raw" |
   jq -r --unbuffered --arg dim "$dim" --arg off "$off" '
