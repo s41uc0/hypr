@@ -5,36 +5,60 @@ import QtQuick
 import QtQuick.Layouts
 
 // SUPER+A: type what to change, watch Claude do it. `qs ipc call ai toggle` shows/hides it.
+//
+// The job (`hypr-ai --run`) runs detached from this shell, because applying a change can
+// restart the shell. It writes ~/.local/state/hypr-ai/live.log, which is followed here;
+// a last line "[[hypr-ai: done]]" or "[[hypr-ai: failed]]" ends the run. After a restart
+// this file is checked, so a run that is still going reopens the overlay.
 Scope {
     id: root
     property bool open: false
     property bool running: false
     property string output: ""
+    readonly property string livePath: Quickshell.env("HOME") + "/.local/state/hypr-ai/live.log"
 
     IpcHandler {
         target: "ai"
         function toggle(): void { root.open = !root.open }
+        function run(prompt: string): void { root.open = true; root.start(prompt) }
     }
 
     Process {
-        id: job
-        environment: ({ HYPR_AI_UI: "1" })
-        stdout: SplitParser { onRead: line => root.output += line + "\n" }
-        stderr: SplitParser { onRead: line => root.output += line + "\n" }
+        id: follow
+        command: ["tail", "-n", "+1", "-F", root.livePath]
+        stdout: SplitParser { onRead: line => root.onLine(line) }
+    }
+
+    function onLine(line) {
+        if (line.startsWith("[[hypr-ai: ")) {
+            running = false
+            if (line.indexOf("done") >= 0) closeLater.start()
+            else output += "\nFailed, rolled back to the previous config. Escape closes.\n"
+            return
+        }
+        output += line + "\n"
+    }
+
+    // after a restart of this shell: pick up a run that is still going
+    Process {
+        id: check
+        command: ["sh", "-c", "test -s \"$1\" && ! tail -n 1 \"$1\" | grep -q '^\\[\\[hypr-ai: '", "sh", root.livePath]
         onExited: code => {
-            root.running = false
-            if (code === 0) closeLater.start()
-            else root.output += "\nFailed (rolled back). Escape closes.\n"
+            if (code === 0) { root.running = true; root.output = ""; root.open = true; follow.running = true }
         }
     }
+    Component.onCompleted: check.running = true
+
+    Timer { id: followDelay; interval: 600; onTriggered: follow.running = true }
     Timer { id: closeLater; interval: 3000; onTriggered: if (!root.running) root.open = false }
 
     function start(prompt) {
         if (prompt === "" || running) return
         output = ""
         running = true
-        job.command = ["hypr-ai", "--run", prompt]
-        job.running = true
+        follow.running = false
+        Quickshell.execDetached(["env", "HYPR_AI_UI=1", "setsid", "-f", "hypr-ai", "--run", prompt])
+        followDelay.start()   // after the script has emptied live.log
     }
 
     PanelWindow {
@@ -75,7 +99,7 @@ Scope {
                         focus: true
                         clip: true
                         selectionColor: Theme.accent
-                        onAccepted: { root.start(text); }
+                        onAccepted: root.start(text)
                         Keys.onEscapePressed: root.open = false
                         Text {
                             visible: input.text === "" && !root.running
@@ -106,6 +130,15 @@ Scope {
                 }
             }
         }
-        onVisibleChanged: if (visible) { input.text = ""; input.forceActiveFocus(); if (!root.running) root.output = "" }
+
+        onVisibleChanged: {
+            if (visible) {
+                input.text = ""
+                input.forceActiveFocus()
+                if (!root.running) root.output = ""
+            } else if (!root.running) {
+                follow.running = false
+            }
+        }
     }
 }

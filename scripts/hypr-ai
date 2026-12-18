@@ -37,9 +37,19 @@ prompt="$2"
 cd "$DIR" || exit 1
 [ -f "$GOOD" ] || cp "$CONF" "$GOOD"
 cp "$CONF" "$GOOD.pre"   # snapshot for guaranteed rollback
+printf '[%s] %s\n' "$(date -Is)" "$prompt" >> "$LOG"   # logged first: a run that dies still leaves a trace
 
 bold=$'\e[1m'; dim=$'\e[2m'; off=$'\e[0m'
-[ -z "${HYPR_AI_UI:-}" ] || { bold=""; dim=""; off=""; }   # the overlay shows plain text
+if [ -n "${HYPR_AI_UI:-}" ]; then
+  # started by the quickshell overlay, detached from it (it restarts whenever the UI
+  # changes): everything goes to a file the overlay follows, ending in a marker line
+  bold=""; dim=""; off=""
+  LIVE="$STATE/live.log"
+  : > "$LIVE"
+  exec >"$LIVE" 2>&1
+  finished=""
+  trap '[ -n "$finished" ] || echo "[[hypr-ai: failed]]"' EXIT
+fi
 printf '%s%s%s\n\n' "$bold" "$prompt" "$off"
 
 HSHARE="$(dirname "$(dirname "$(readlink -f "$(command -v Hyprland)")")")/share/hypr"
@@ -57,7 +67,7 @@ HYPR_MSG="ai: $prompt" claude -p "$prompt" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
   --settings '{"sandbox":{"enabled":false}}' \
-  --max-turns 15 --output-format stream-json --verbose 2>&1 |
+  --max-turns 15 --output-format stream-json --verbose </dev/null 2>&1 |
   tee "$raw" |
   jq -r --unbuffered --arg dim "$dim" --arg off "$off" '
     select(.type == "assistant") | .message.content[]?
@@ -67,17 +77,25 @@ HYPR_MSG="ai: $prompt" claude -p "$prompt" \
       else empty end' 2>/dev/null
 
 result=$(jq -rs '[.[] | select(.type == "result")] | last | .result // ""' "$raw" 2>/dev/null)
-printf '[%s] %s\n%s\n\n' "$(date -Is)" "$prompt" "$result" >> "$LOG"
+printf '%s\n\n' "$result" >> "$LOG"
 
 # final safety net: whatever Claude did, the live config must validate
 echo
 if ! hypr-apply >/dev/null 2>&1; then
   cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
   notify-send -u critical "Hypr AI failed, rolled back" "$(printf '%s' "$result" | tail -n 3)"
-  printf '%sFailed: rolled back to the previous config. Press enter to close.%s\n' "$bold" "$off"
-  [ -n "${HYPR_AI_UI:-}" ] || read -r _
+  if [ -n "${HYPR_AI_UI:-}" ]; then
+    finished=1; echo "[[hypr-ai: failed]]"
+  else
+    printf '%sFailed: rolled back to the previous config. Press enter to close.%s\n' "$bold" "$off"
+    read -r _
+  fi
   exit 1
 fi
 notify-send "Hypr AI" "$result"
-printf '%sDone. Closing in 4s...%s\n' "$bold" "$off"
-[ -n "${HYPR_AI_UI:-}" ] || sleep 4
+if [ -n "${HYPR_AI_UI:-}" ]; then
+  finished=1; echo "[[hypr-ai: done]]"
+else
+  printf '%sDone. Closing in 4s...%s\n' "$bold" "$off"
+  sleep 4
+fi

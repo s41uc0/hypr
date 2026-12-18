@@ -102,7 +102,7 @@ Variants {
                     onWheel: w => {
                         if (!bar.sink || !bar.sink.audio) return
                         const v = bar.sink.audio.volume + (w.angleDelta.y > 0 ? 0.05 : -0.05)
-                        bar.sink.audio.volume = Math.max(0, Math.min(1, v))
+                        bar.sink.audio.volume = Math.max(0, Math.min(2, v))
                     }
                 }
             }

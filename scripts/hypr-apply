@@ -50,17 +50,22 @@ start_qs() {
   return 1
 }
 if [ -f "$QS/shell.qml" ]; then
-  if ! start_qs; then
-    err=$(sed 's/\x1b\[[0-9;]*m//g' "$QSLOG" | grep -E 'ERROR|Failed' | head -8)
-    echo "QUICKSHELL ERROR (in $QS):"; printf '%s\n' "$err"
-    if [ -d "$QSGOOD" ]; then
-      rm -rf "$QS"; cp -r "$QSGOOD" "$QS"; start_qs || true
-      echo "(restored the previous working quickshell config)"
+  # a restart closes the overlays, so only restart when the QML changed or it is down
+  if qs -p "$QS" list >/dev/null 2>&1 && [ -d "$QSGOOD" ] && diff -rq "$QS" "$QSGOOD" >/dev/null 2>&1; then
+    :
+  else
+    if ! start_qs; then
+      err=$(sed 's/\x1b\[[0-9;]*m//g' "$QSLOG" | grep -E 'ERROR|Failed' | head -8)
+      echo "QUICKSHELL ERROR (in $QS):"; printf '%s\n' "$err"
+      if [ -d "$QSGOOD" ]; then
+        rm -rf "$QS"; cp -r "$QSGOOD" "$QS"; start_qs || true
+        echo "(restored the previous working quickshell config)"
+      fi
+      command -v notify-send >/dev/null && notify-send -u critical "Quickshell config rejected" "$err"
+      exit 1
     fi
-    command -v notify-send >/dev/null && notify-send -u critical "Quickshell config rejected" "$err"
-    exit 1
+    rm -rf "$QSGOOD"; cp -r "$QS" "$QSGOOD"
   fi
-  rm -rf "$QSGOOD"; cp -r "$QS" "$QSGOOD"
 fi
 
 cp "$CONF" "$GOOD"
