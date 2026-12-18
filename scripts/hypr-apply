@@ -35,7 +35,7 @@ fi
 cp "$CONF" "$GOOD"
 
 # waybar only re-reads its config and css on this signal
-pkill -USR2 -x waybar >/dev/null 2>&1 || true
+pkill -USR2 -f '^waybar( |$)' >/dev/null 2>&1 || true
 
 # history: inside a repo the human reviews and commits; a plain directory gets its own repo
 if git -C "$DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
