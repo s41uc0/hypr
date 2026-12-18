@@ -6,8 +6,8 @@
 ---------------------------------------------------------------- variables
 local mod        = "SUPER"
 local alt        = "ALT"
--- kitty, or ghostty while kitty is not installed yet
-local terminal   = "sh -c 'command -v kitty >/dev/null && exec kitty || exec ghostty'"
+-- the terminal: SUPER+Return and the SUPER+A tile (exported below as TERMINAL)
+local terminal   = "kitty"
 local menu       = "hyprlauncher"
 local lock       = "hyprlock"
 local screenshot = 'grim -g "$(slurp)" - | wl-copy -t image/png'
@@ -16,6 +16,7 @@ hl.env("HYPRCURSOR_SIZE", "18")
 hl.env("XCURSOR_SIZE", "18")
 hl.env("KITTY_CONFIG_DIRECTORY", os.getenv("HOME") .. "/.config/hypr/kitty")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
+hl.env("TERMINAL", terminal)
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 

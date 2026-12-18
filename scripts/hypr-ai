@@ -21,7 +21,15 @@ HYPR_AI_CONTINUE_KEY="c"  # continues the session; Enter, any other key or no ke
 [ -f "$DIR/hypr-ai.conf" ] && . "$DIR/hypr-ai.conf"
 MODEL="$HYPR_AI_MODEL"
 export KITTY_CONFIG_DIRECTORY="$DIR/kitty"
-TERM_CMD="${HYPR_AI_TERM:-kitty --class=dev.hypr.ai --title=hypr-ai}"
+# the tile opens in the user's terminal ($TERMINAL, set in hyprland.lua, the one SUPER+Return
+# starts); HYPR_AI_TERM overrides it with a full command line
+term="${TERMINAL:-kitty}"
+case "$(basename "$term")" in
+kitty) default_term="$term --class=dev.hypr.ai --title=hypr-ai" ;;                # runs the command given after it
+foot) default_term="$term --app-id=dev.hypr.ai --title=hypr-ai" ;;
+*) default_term="$term --class=dev.hypr.ai --title=hypr-ai -e" ;;                 # ghostty, alacritty, ...
+esac
+TERM_CMD="${HYPR_AI_TERM:-$default_term}"
 mkdir -p "$STATE"
 
 # step 1: ask, then reopen ourselves in a tile
