@@ -1,0 +1,6 @@
+singleton Theme Theme.qml
+Bar Bar.qml
+Stat Stat.qml
+Notifications Notifications.qml
+AiPrompt AiPrompt.qml
+Help Help.qml

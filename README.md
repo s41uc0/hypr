@@ -24,5 +24,5 @@ git clone https://github.com/s41uc0/hypr ~/Projects/hypr
 ln -sfn ~/Projects/hypr/hypr ~/.config/hypr
 ```
 
-Needs `claude` (Claude Code, logged in), `fuzzel`, `libnotify` and a notification daemon (mako).
+Needs `claude` (Claude Code, logged in) and `quickshell`, which provides the bar, notifications, the SUPER+A prompt and the keybind help (`hypr/quickshell/`). `fuzzel` is the fallback prompt.
 Requires Hyprland 0.57+, whose config is Lua.

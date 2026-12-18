@@ -6,7 +6,7 @@
   "spacing": 0,
 
   "modules-left": ["hyprland/workspaces"],
-  "modules-right": ["cpu", "memory", "temperature", "disk", "pulseaudio", "tray"],
+  "modules-right": ["pulseaudio", "tray"],
 
   "hyprland/workspaces": {
     "format": "{id}",

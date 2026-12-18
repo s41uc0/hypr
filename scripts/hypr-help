@@ -3,6 +3,10 @@
 # goes stale. Binds are described in hyprland.lua (a description starting with "."
 # is hidden: it belongs to the line above it).
 set -u
+DIR="${HYPR_DIR:-$HOME/.config/hypr}"
+
+# the quickshell overlay, when the shell is running; fuzzel below is the fallback
+qs -p "$DIR/quickshell" ipc call help toggle >/dev/null 2>&1 && exit 0
 
 mods() {
   local m=$1 s=""

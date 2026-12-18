@@ -23,6 +23,8 @@ mkdir -p "$STATE"
 
 # step 1: ask, then reopen ourselves in a window
 if [ "${1:-}" != "--run" ]; then
+  # the quickshell prompt, when the shell is running
+  if [ -z "${1:-}" ] && qs -p "$DIR/quickshell" ipc call ai toggle >/dev/null 2>&1; then exit 0; fi
   # shellcheck disable=SC2086
   prompt="${1:-$(fuzzel --dmenu $HYPR_AI_FUZZEL_ARGS -p "$HYPR_AI_PROMPT" </dev/null)}"
   [ -z "$prompt" ] && exit 0
@@ -37,18 +39,20 @@ cd "$DIR" || exit 1
 cp "$CONF" "$GOOD.pre"   # snapshot for guaranteed rollback
 
 bold=$'\e[1m'; dim=$'\e[2m'; off=$'\e[0m'
+[ -z "${HYPR_AI_UI:-}" ] || { bold=""; dim=""; off=""; }   # the overlay shows plain text
 printf '%s%s%s\n\n' "$bold" "$prompt" "$off"
 
 HSHARE="$(dirname "$(dirname "$(readlink -f "$(command -v Hyprland)")")")/share/hypr"
+QSQML="$(dirname "$(dirname "$(readlink -f "$(command -v qs)")")")/lib/qt-6/qml/Quickshell"
 SYS="You edit the user's Hyprland setup in $DIR (config: $CONF, Lua, hl.* API, Hyprland $(Hyprland --version | head -1 | awk '{print $2}')). API reference: $HSHARE/hyprland.lua (example) and $HSHARE/stubs/hl.meta.lua (all functions/options): grep them instead of guessing. \
-Only modify files in $DIR. Settings of the SUPER+A prompt box itself (its prompt text, size, model) are in $DIR/hypr-ai.conf: change that file for such requests. Make the smallest change that satisfies the request; keep existing comments/structure. Give every new keybind a description via the bind() helper in hyprland.lua (hypr-help lists them). \
+Only modify files in $DIR. The desktop UI (bar, notifications, the SUPER+A prompt, the keybind help) is Quickshell QML in $DIR/quickshell: shell.qml, Bar.qml, Theme.qml (palette) and so on; new components must be listed in its qmldir. Quickshell type definitions to grep: $QSQML (*.qmltypes), docs: https://quickshell.org/docs/. hypr-apply restarts quickshell and rolls the QML back when it fails to load, so always finish with it.  Settings of the SUPER+A prompt box itself (its prompt text, size, model) are in $DIR/hypr-ai.conf: change that file for such requests. Make the smallest change that satisfies the request; keep existing comments/structure. Give every new keybind a description via the bind() helper in hyprland.lua (hypr-help lists them). \
 After every edit run: hypr-apply . If it prints HYPR CONFIG ERROR, read the error, fix the config and run hypr-apply again (max 3 attempts). \
 Autostart entries (hl.on(\"hyprland.start\")) only run at login: after adding or changing one, also start it now with hyprctl dispatch (hl.dsp.exec_cmd(...)), and check with pgrep that it runs; if a program is not installed, say so instead of guessing (installed packages come from the NixOS config, not from this directory). \
 Finish with ONE short sentence describing what changed."
 
 raw="$STATE/last-run.jsonl"
 HYPR_MSG="ai: $prompt" claude -p "$prompt" \
-  --model "$MODEL" --add-dir "$HSHARE" \
+  --model "$MODEL" --add-dir "$HSHARE" --add-dir "$QSQML" \
   --append-system-prompt "$SYS" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
@@ -71,9 +75,9 @@ if ! hypr-apply >/dev/null 2>&1; then
   cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
   notify-send -u critical "Hypr AI failed, rolled back" "$(printf '%s' "$result" | tail -n 3)"
   printf '%sFailed: rolled back to the previous config. Press enter to close.%s\n' "$bold" "$off"
-  read -r _
+  [ -n "${HYPR_AI_UI:-}" ] || read -r _
   exit 1
 fi
 notify-send "Hypr AI" "$result"
 printf '%sDone. Closing in 4s...%s\n' "$bold" "$off"
-sleep 4
+[ -n "${HYPR_AI_UI:-}" ] || sleep 4

@@ -13,7 +13,7 @@ window#waybar {
 }
 
 /* modules: even, generous spacing */
-#cpu, #memory, #temperature, #disk, #pulseaudio, #tray {
+#pulseaudio, #tray {
   padding: 0 14px;
   background: transparent;
   color: #d8dee9;

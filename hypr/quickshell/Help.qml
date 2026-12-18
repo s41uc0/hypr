@@ -1,0 +1,117 @@
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import QtQuick
+import QtQuick.Layouts
+
+// SUPER+CTRL+ALT+H: every keybind, read live from Hyprland, type to filter.
+Scope {
+    id: root
+    property bool open: false
+    property var entries: []
+
+    IpcHandler {
+        target: "help"
+        function toggle(): void { root.open = !root.open }
+    }
+
+    function mods(m) {
+        let s = ""
+        if (m & 64) s += "SUPER + "
+        if (m & 4) s += "CTRL + "
+        if (m & 8) s += "ALT + "
+        if (m & 1) s += "SHIFT + "
+        return s
+    }
+
+    Process {
+        id: binds
+        command: ["hyprctl", "binds", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const out = []
+                for (const b of JSON.parse(text)) {
+                    const d = b.description || ""
+                    if (d.startsWith(".")) continue
+                    const key = b.key.replace("mouse:272", "left mouse").replace("mouse:273", "right mouse")
+                    out.push({
+                        keys: (b.submap ? "[" + b.submap + "] " : "") + root.mods(b.modmask) + key,
+                        desc: d === "" ? "(no description)" : d
+                    })
+                }
+                root.entries = out
+            }
+        }
+    }
+
+    PanelWindow {
+        visible: root.open
+        implicitWidth: 760
+        implicitHeight: 560
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+
+        onVisibleChanged: if (visible) { search.text = ""; binds.running = true; search.forceActiveFocus() }
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.bg
+            border.color: Theme.line
+            border.width: 1
+
+            ColumnLayout {
+                anchors { fill: parent; margins: 14 }
+                spacing: 12
+
+                TextInput {
+                    id: search
+                    Layout.fillWidth: true
+                    color: Theme.bright
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSize + 3
+                    focus: true
+                    clip: true
+                    selectionColor: Theme.accent
+                    Keys.onEscapePressed: root.open = false
+                    Keys.onReturnPressed: root.open = false
+                    Text {
+                        visible: search.text === ""
+                        text: "filter keybinds"
+                        color: Theme.dim
+                        font: search.font
+                    }
+                }
+
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 2
+                    model: root.entries.filter(e => (e.keys + " " + e.desc).toLowerCase().includes(search.text.toLowerCase()))
+                    delegate: RowLayout {
+                        required property var modelData
+                        width: ListView.view.width
+                        spacing: 16
+                        Text {
+                            Layout.preferredWidth: 300
+                            text: modelData.keys
+                            color: Theme.accent
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.desc
+                            color: Theme.text
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

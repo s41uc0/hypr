@@ -11,8 +11,8 @@ local menu       = "hyprlauncher"
 local lock       = "hyprlock"
 local screenshot = 'grim -g "$(slurp)" - | wl-copy -t image/png'
 
-hl.env("HYPRCURSOR_SIZE", "24")
-hl.env("XCURSOR_SIZE", "24")
+hl.env("HYPRCURSOR_SIZE", "18")
+hl.env("XCURSOR_SIZE", "18")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
@@ -21,8 +21,12 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" 
 -- i3 exec_always -> run once at compositor start
 hl.on("hyprland.start", function()
     hl.exec_cmd("nm-applet --indicator")
-    hl.exec_cmd("waybar -c $HOME/.config/hypr/waybar/config.jsonc -s $HOME/.config/hypr/waybar/style.css")
-    hl.exec_cmd("mako")       -- notifications (used by hypr-ai)
+    -- bar, notifications, the SUPER+A prompt and the keybind help: hypr/quickshell/
+    -- (waybar/ is the old bar, kept as a fallback: waybar -c ~/.config/hypr/waybar/config.jsonc)
+    hl.exec_cmd("qs -p $HOME/.config/hypr/quickshell")
+    -- background: dconf's org.gnome.desktop.background if set, else wallpaper.png
+    -- next to this file, else plain Nord
+    hl.exec_cmd([[img=$(dconf read /org/gnome/desktop/background/picture-uri-dark 2>/dev/null | tr -d "'" | sed 's|^file://||'); [ -f "$img" ] || img=$HOME/.config/hypr/wallpaper.png; if [ -f "$img" ]; then exec swaybg -i "$img" -m fill; else exec swaybg -c 2E3440; fi]])
 end)
 
 ---------------------------------------------------------------- look (Nord, from i3)
@@ -82,7 +86,7 @@ hl.window_rule({
 
 ---------------------------------------------------------------- core binds
 bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal")
-bind(mod .. " + " .. alt .. " + Q", hl.dsp.window.close(),     "close window")
+bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
 bind(mod .. " + D",                 hl.dsp.exec_cmd(menu),     "app launcher")
 bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")
 bind("Print",                       hl.dsp.exec_cmd(screenshot), "screenshot a region to the clipboard")

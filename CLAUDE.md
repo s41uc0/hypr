@@ -1,7 +1,11 @@
 # hypr
-Hyprland (Lua config, 0.57+) ported from an i3 config, plus SUPER+A: describe a change, Claude applies it.
-- `hypr/hyprland.lua` – the config. ~/.config/hypr is meant to symlink to `hypr/` in a checkout.
-- `scripts/hypr-ai` – prompt (fuzzel) → headless `claude -p` edits the config, runs `hypr-apply`
-- `scripts/hypr-apply` – `Hyprland --verify-config`, `hyprctl reload`, `hyprctl configerrors`; restores the last good copy (in ~/.local/state/hypr-ai) and prints the error on failure
-- `flake.nix` – `packages.<system>.{hypr-ai,hypr-apply}`, `lib.packagesFor { pkgs; hyprland; }`
+Hyprland (Lua config, 0.57+) ported from an i3 config, with a Quickshell desktop UI and SUPER+A: describe a change, Claude applies it.
+- `hypr/hyprland.lua` – the config. ~/.config/hypr is meant to symlink to `hypr/` in a checkout. Every bind goes through `bind(keys, dispatcher, description)`; the description is what the help overlay shows (a description starting with "." is hidden).
+- `hypr/quickshell/` – the UI, as Quickshell QML: `Bar.qml`, `Notifications.qml` (notification daemon), `AiPrompt.qml` (SUPER+A), `Help.qml` (SUPER+CTRL+ALT+H), `Theme.qml` (palette). New components must be listed in `qmldir`. Overlays are toggled with `qs ipc call ai|help toggle`.
+- `hypr/hypr-ai.conf` – settings of the SUPER+A prompt (fuzzel fallback).
+- `hypr/waybar/` – the old bar, kept as a fallback.
+- `scripts/hypr-ai` – SUPER+A: Quickshell prompt (or fuzzel + terminal when the shell is down) → headless `claude -p` edits the config, runs `hypr-apply`. `--run` does the work, `HYPR_AI_UI=1` gives plain output for the overlay.
+- `scripts/hypr-apply` – `Hyprland --verify-config`, `hyprctl reload`, `hyprctl configerrors`, then restarts quickshell and checks it loaded (a failed hot reload stays broken). Restores the last good copy (in ~/.local/state/hypr-ai) and prints the error on failure.
+- `scripts/hypr-help` – opens the Quickshell help overlay (fuzzel fallback).
+- `flake.nix` – `packages.<system>.{hypr-ai,hypr-apply,hypr-help}`, `lib.packagesFor { pkgs; hyprland; quickshell; }`
 Changes are left uncommitted in the working tree for review.

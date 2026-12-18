@@ -1,21 +1,21 @@
-# The scripts, built against the hyprland and claude-code of whoever uses them.
-{ pkgs, hyprland ? pkgs.hyprland }:
+# The scripts, built against the hyprland, quickshell and claude-code of whoever uses them.
+{ pkgs, hyprland ? pkgs.hyprland, quickshell ? pkgs.quickshell }:
 rec {
   hypr-apply = pkgs.writeShellApplication {
     name = "hypr-apply";
-    runtimeInputs = with pkgs; [ hyprland git libnotify gnused procps coreutils ];
+    runtimeInputs = with pkgs; [ hyprland quickshell git libnotify gnused gnugrep procps util-linux coreutils ];
     text = builtins.readFile ../scripts/hypr-apply;
   };
 
   hypr-ai = pkgs.writeShellApplication {
     name = "hypr-ai";
-    runtimeInputs = with pkgs; [ hyprland hypr-apply fuzzel libnotify gawk jq coreutils claude-code ];
+    runtimeInputs = with pkgs; [ hyprland quickshell hypr-apply fuzzel libnotify gawk jq coreutils claude-code ];
     text = builtins.readFile ../scripts/hypr-ai;
   };
 
   hypr-help = pkgs.writeShellApplication {
     name = "hypr-help";
-    runtimeInputs = with pkgs; [ hyprland fuzzel jq libnotify coreutils ];
+    runtimeInputs = with pkgs; [ hyprland quickshell fuzzel jq libnotify coreutils ];
     text = builtins.readFile ../scripts/hypr-help;
   };
 }

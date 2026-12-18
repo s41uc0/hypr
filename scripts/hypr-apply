@@ -32,9 +32,40 @@ if hyprctl version >/dev/null 2>&1; then
   fi
 fi
 
+# 3. Quickshell (bar, notifications, prompts): restart it, because a hot reload that
+# failed once stays broken, and check that it came up. A broken copy is swapped for
+# the last working one.
+QS="$DIR/quickshell"
+QSGOOD="$STATE/quickshell-good"
+QSLOG="$STATE/quickshell.log"
+start_qs() {
+  qs -p "$QS" kill >/dev/null 2>&1 || true
+  sleep 0.3
+  setsid qs -p "$QS" >"$QSLOG" 2>&1 </dev/null &
+  for _ in 1 2 3 4 5 6 7 8; do
+    sleep 0.5
+    grep -q 'Configuration Loaded' "$QSLOG" && return 0
+    grep -q 'Failed to load configuration' "$QSLOG" && return 1
+  done
+  return 1
+}
+if [ -f "$QS/shell.qml" ]; then
+  if ! start_qs; then
+    err=$(sed 's/\x1b\[[0-9;]*m//g' "$QSLOG" | grep -E 'ERROR|Failed' | head -8)
+    echo "QUICKSHELL ERROR (in $QS):"; printf '%s\n' "$err"
+    if [ -d "$QSGOOD" ]; then
+      rm -rf "$QS"; cp -r "$QSGOOD" "$QS"; start_qs || true
+      echo "(restored the previous working quickshell config)"
+    fi
+    command -v notify-send >/dev/null && notify-send -u critical "Quickshell config rejected" "$err"
+    exit 1
+  fi
+  rm -rf "$QSGOOD"; cp -r "$QS" "$QSGOOD"
+fi
+
 cp "$CONF" "$GOOD"
 
-# waybar only re-reads its config and css on this signal
+# waybar fallback only re-reads its config and css on this signal
 pkill -USR2 -f '^waybar( |$)' >/dev/null 2>&1 || true
 
 # history: inside a repo the human reviews and commits; a plain directory gets its own repo
