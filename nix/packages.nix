@@ -3,7 +3,7 @@
 rec {
   hypr-apply = pkgs.writeShellApplication {
     name = "hypr-apply";
-    runtimeInputs = with pkgs; [ hyprland git libnotify gnused coreutils ];
+    runtimeInputs = with pkgs; [ hyprland git libnotify gnused procps coreutils ];
     text = builtins.readFile ../scripts/hypr-apply;
   };
 
