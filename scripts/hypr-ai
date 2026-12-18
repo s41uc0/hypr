@@ -18,7 +18,8 @@ HYPR_AI_FUZZEL_ARGS="--width 70 --lines 0"
 # shellcheck source=/dev/null
 [ -f "$DIR/hypr-ai.conf" ] && . "$DIR/hypr-ai.conf"
 MODEL="$HYPR_AI_MODEL"
-TERM_CMD="${HYPR_AI_TERM:-ghostty --class=dev.hypr.ai --title=hypr-ai -e}"
+export KITTY_CONFIG_DIRECTORY="$DIR/kitty"
+TERM_CMD="${HYPR_AI_TERM:-kitty --class=dev.hypr.ai --title=hypr-ai}"
 mkdir -p "$STATE"
 
 # step 1: ask, then reopen ourselves in a tile

@@ -6,13 +6,15 @@
 ---------------------------------------------------------------- variables
 local mod        = "SUPER"
 local alt        = "ALT"
-local terminal   = "ghostty"
+-- kitty, or ghostty while kitty is not installed yet
+local terminal   = "sh -c 'command -v kitty >/dev/null && exec kitty || exec ghostty'"
 local menu       = "hyprlauncher"
 local lock       = "hyprlock"
 local screenshot = 'grim -g "$(slurp)" - | wl-copy -t image/png'
 
 hl.env("HYPRCURSOR_SIZE", "18")
 hl.env("XCURSOR_SIZE", "18")
+hl.env("KITTY_CONFIG_DIRECTORY", os.getenv("HOME") .. "/.config/hypr/kitty")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
@@ -46,7 +48,7 @@ hl.config({
         col = { border_active = "rgb(81A1C1)", border_inactive = "rgb(2E3440)" },
         groupbar = { text_color = "rgb(88C0D0)" },
     },
-    dwindle = { preserve_split = true },
+    dwindle = { preserve_split = true, force_split = 2 },
     misc    = { disable_hyprland_logo = true },
     input   = {
         kb_layout    = "us",
@@ -54,6 +56,10 @@ hl.config({
         touchpad     = { natural_scroll = true },
     },
 })
+
+-- Normal windows just fade in and out (the UI layers keep their default animations)
+hl.animation({ leaf = "windowsIn",  enabled = true, speed = 3, bezier = "default", style = "popin 100%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 3, bezier = "default", style = "popin 100%" })
 
 -- i3 smart_gaps / smart_no_gaps: no gaps/borders with a single window
 hl.workspace_rule({ workspace = "w[tv1]", gaps_out = 0, gaps_in = 0 })
