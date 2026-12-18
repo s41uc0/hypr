@@ -58,7 +58,8 @@ start_qs() {
 }
 if [ -f "$QS/shell.qml" ]; then
   # a restart closes the overlays, so only restart when the QML changed or it is down
-  if qs -p "$QS" list >/dev/null 2>&1 && [ -d "$QSGOOD" ] && diff -rq "$QS" "$QSGOOD" >/dev/null 2>&1; then
+  # (qs list exits 0 even with nothing running, so look for an instance in its output)
+  if qs -p "$QS" list 2>/dev/null | grep -q 'Process ID' && [ -d "$QSGOOD" ] && diff -rq "$QS" "$QSGOOD" >/dev/null 2>&1; then
     :
   else
     if ! start_qs; then
