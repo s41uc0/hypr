@@ -6,3 +6,4 @@ singleton Notifs Notifs.qml
 NotificationCard NotificationCard.qml
 AiPrompt AiPrompt.qml
 Help Help.qml
+Launcher Launcher.qml
