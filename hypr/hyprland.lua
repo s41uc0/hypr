@@ -9,14 +9,17 @@ local alt        = "ALT"
 -- the terminal: SUPER+Return and the SUPER+A tile (exported below as TERMINAL)
 local terminal   = "kitty"
 local menu       = "hyprlauncher"
-local lock       = "hyprlock"
+-- Quickshell lock screen (Lock.qml); plain hyprlock if the shell is down
+local lock       = "qs -p $HOME/.config/hypr/quickshell ipc call lock lock || hyprlock"
 local screenshot = 'grim -g "$(slurp)" - | wl-copy -t image/png'
 
 hl.env("HYPRCURSOR_SIZE", "18")
 hl.env("XCURSOR_SIZE", "18")
 hl.env("KITTY_CONFIG_DIRECTORY", os.getenv("HOME") .. "/.config/hypr/kitty")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
+hl.env("QS_ICON_THEME", "Papirus-Dark") -- Quickshell's icon lookups (bar tray, launcher); the dark variant matches the Nord palette
 hl.env("TERMINAL", terminal)
+hl.env("SSH_AUTH_SOCK", os.getenv("HOME") .. "/.bitwarden-ssh-agent.sock") -- Bitwarden SSH agent for every app in the session
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
@@ -35,8 +38,8 @@ end)
 ---------------------------------------------------------------- look (Nord, from i3)
 hl.config({
     general = {
-        gaps_in     = 10,
-        gaps_out    = 20,
+        gaps_in     = 0,
+        gaps_out    = 0,
         border_size = 1,
         col = {
             active_border   = "rgb(81A1C1)",
@@ -67,15 +70,25 @@ hl.workspace_rule({ workspace = "w[tv1]", gaps_out = 0, gaps_in = 0 })
 hl.workspace_rule({ workspace = "f[1]",   gaps_out = 0, gaps_in = 0 })
 hl.window_rule({ name = "no-gaps-wtv1", match = { float = false, workspace = "w[tv1]" }, border_size = 0, rounding = 0 })
 hl.window_rule({ name = "no-gaps-f1",   match = { float = false, workspace = "f[1]"   }, border_size = 0, rounding = 0 })
--- kitty must not start (or switch itself) to fullscreen/maximized: it asks for it on startup
+-- kitty must not start (or switch itself) to fullscreen/maximized
 hl.window_rule({ name = "kitty-no-fullscreen", match = { class = "^kitty$" }, suppress_event = "fullscreen maximize", fullscreen_state = "0 0" })
--- the SUPER+A tile is a kitty too (class dev.hypr.ai)
+-- the SUPER+A tile is a kitty too (class dev.hypr.ai) and asks for fullscreen the same way
 hl.window_rule({ name = "hypr-ai-tile-no-fullscreen", match = { class = "^dev\\.hypr\\.ai$" }, suppress_event = "fullscreen maximize", fullscreen_state = "0 0" })
 
 ---------------------------------------------------------------- workspaces (named like i3)
 local ws_names = { [1] = "main", [2] = "term", [3] = "docs", [4] = "mail", [9] = "bg", [10] = "misc" }
 for i, name in pairs(ws_names) do
     hl.workspace_rule({ workspace = tostring(i), default_name = name })
+end
+
+-- SUPER+ALT+G: toggle all gaps off/on
+local gaps_off = true
+local function toggle_gaps()
+    gaps_off = not gaps_off
+    hl.config({ general = {
+        gaps_in  = gaps_off and 0 or 10,
+        gaps_out = gaps_off and 0 or 20,
+    } })
 end
 
 -- Every bind goes through bind(): its description is what `hypr-help` shows.
@@ -89,13 +102,13 @@ end
 ---------------------------------------------------------------- core binds
 bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal")
 bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
-bind(mod .. " + D",                 hl.dsp.exec_cmd(menu),     "app launcher")
+bind(mod .. " + D",                 hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call launcher toggle"), "app launcher")
 bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")
 bind("Print",                       hl.dsp.exec_cmd(screenshot), "screenshot a region to the clipboard")
 
 -- AI config prompt: describe a change, Claude applies it (see hypr-ai)
 bind(mod .. " + A", hl.dsp.exec_cmd("hypr-ai"), "ask Claude to change this config (opens a tiled session)")
-bind(mod .. " + N", hl.dsp.exec_cmd("qs ipc call notifications toggle"), "notification centre")
+bind(mod .. " + N", hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call notifications toggle"), "notification centre")
 
 -- keybind help: rare chord on purpose, so it never collides with an app
 bind(mod .. " + CTRL + " .. alt .. " + H", hl.dsp.exec_cmd("hypr-help"), "show this keybind list")
@@ -110,13 +123,9 @@ bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl set +5%"), "brightn
 bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), "brightness down", fn)
 
 ---------------------------------------------------------------- focus / move
-for _, d in ipairs({ "up", "down" }) do
+for _, d in ipairs({ "up", "down", "left", "right" }) do
     bind(mod .. " + " .. d,         hl.dsp.focus({ direction = d }),       "focus window " .. d)
     bind(mod .. " + SHIFT + " .. d, hl.dsp.window.move({ direction = d }), "move window " .. d)
-end
-for _, d in ipairs({ "left", "right" }) do
-    bind(mod .. " + " .. alt .. " + " .. d, hl.dsp.focus({ direction = d }),       "focus window " .. d)
-    bind(mod .. " + SHIFT + " .. d,         hl.dsp.window.move({ direction = d }), "move window " .. d)
 end
 
 ---------------------------------------------------------------- splits / layouts (stacking, tabbed -> groups)
@@ -125,7 +134,10 @@ bind(mod .. " + SHIFT + V", hl.dsp.layout("preselect d"), "next window opens bel
 bind(mod .. " + SHIFT + D", hl.dsp.layout("togglesplit"), "toggle split direction")
 bind(mod .. " + SHIFT + T", hl.dsp.group.toggle(),        "group windows as tabs (toggle)")
 bind(mod .. " + SHIFT + S", hl.dsp.group.next(),          "next tab in group")
-bind(mod .. " + SHIFT + F", hl.dsp.window.fullscreen(),   "fullscreen")
+bind(mod .. " + Tab",       hl.dsp.group.next(),          "next tab in group")
+bind(mod .. " + SHIFT + Tab", hl.dsp.group.prev(),        "previous tab in group")
+bind(mod .. " + " .. alt .. " + G", toggle_gaps, "toggle window gaps on/off")
+bind(mod .. " + SHIFT + F",hl.dsp.window.fullscreen(),   "fullscreen")
 
 ---------------------------------------------------------------- floating
 bind(mod .. " + SHIFT + space", hl.dsp.window.float({ action = "toggle" }), "toggle floating")
@@ -144,14 +156,15 @@ for i = 1, 10 do
 end
 
 ---------------------------------------------------------------- WM control
-bind(mod .. " + " .. alt .. " + C", hl.dsp.exec_cmd("hypr-apply"), "validated config reload")
+bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd("hypr-apply"), "validated config reload")
+bind(mod .. " + " .. alt .. " + C", hl.dsp.exec_cmd(terminal .. [[ --directory $HOME sh -c 'd=$( { echo "$HOME"; find "$HOME" -mindepth 1 -maxdepth 3 -type d -not -path "*/.*"; } | fzf --prompt="claude in> ") && cd "$d" && exec claude']]), "open Claude in a directory picked with fzf (home first)")
 bind(mod .. " + SHIFT + E", hl.dsp.exec_cmd(
     [[test "$(printf 'No\nYes, exit Hyprland' | fuzzel --dmenu -p 'Exit? ')" = "Yes, exit Hyprland" && hyprctl dispatch 'hl.dsp.exit()']]),
     "exit Hyprland (asks first)")
 
 ---------------------------------------------------------------- resize mode (SUPER+R)
 bind(mod .. " + R", hl.dsp.submap("resize"), "resize mode (arrows, Return/Escape to leave)")
-hl.define_submap("resize", "reset", function()
+hl.define_submap("resize", function()
     bind("left",  hl.dsp.window.resize({ x = -40, y = 0,   relative = true }), "narrower", { repeating = true })
     bind("right", hl.dsp.window.resize({ x = 40,  y = 0,   relative = true }), "wider",    { repeating = true })
     bind("up",    hl.dsp.window.resize({ x = 0,   y = -40, relative = true }), "shorter",  { repeating = true })
@@ -171,10 +184,10 @@ hl.define_submap("session", "reset", function()
     bind("Escape",    hl.dsp.submap("reset"),                 "leave session mode")
 end)
 
----------------------------------------------------------------- workspaces: SUPER + left/right
-bind(mod .. " + left",  hl.dsp.focus({ workspace = "e-1" }), "previous workspace")
-bind(mod .. " + right", hl.dsp.focus({ workspace = "e+1" }), "next workspace")
+---------------------------------------------------------------- workspaces: SUPER + ALT + left/right
+bind(mod .. " + " .. alt .. " + left",  hl.dsp.focus({ workspace = "e-1" }), "previous workspace")
+bind(mod .. " + " .. alt .. " + right", hl.dsp.focus({ workspace = "e+1" }), "next workspace")
 
 ---------------------------------------------------------------- touchpad gestures
--- 3 fingers left/right: switch workspace (same as SUPER + left/right)
+-- 3 fingers left/right: switch workspace (same as SUPER + ALT + left/right)
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
