@@ -168,6 +168,7 @@ hist_down() {
   else READLINE_LINE=${cands_txt[$pos]}; ed_id=${cands_id[$pos]}; fi
   READLINE_POINT=${#READLINE_LINE}
 }
+set -o emacs   # line editing on, or bind does not work in a script
 bind -x '"\e[A": hist_up'; bind -x '"\eOA": hist_up'
 bind -x '"\e[B": hist_down'; bind -x '"\eOB": hist_down'
 
