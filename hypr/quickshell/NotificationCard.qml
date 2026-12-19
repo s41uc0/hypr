@@ -74,23 +74,25 @@ Rectangle {
         }
         Flow {
             Layout.fillWidth: true
-            visible: card.notif.actions.length > 0
-            spacing: 6
+            visible: card.notif.actions.some(a => a.text.trim() !== "" && a.identifier !== "default")
+            Layout.topMargin: 4
+            spacing: 8
             Repeater {
                 model: card.notif.actions
                 delegate: Rectangle {
                     id: btn
                     required property var modelData
-                    width: label.implicitWidth + 20
-                    height: label.implicitHeight + 10
-                    color: area.containsMouse ? Theme.line : Theme.bg
-                    border.color: Theme.accent
-                    border.width: 1
+                    visible: modelData.text.trim() !== "" && modelData.identifier !== "default"
+                    width: Math.max(label.implicitWidth + 28, 72)
+                    height: label.implicitHeight + 12
+                    radius: 4
+                    color: area.pressed ? Theme.text : (area.containsMouse ? Theme.accent : Theme.line)
+                    Behavior on color { ColorAnimation { duration: 100 } }
                     Text {
                         id: label
                         anchors.centerIn: parent
                         text: btn.modelData.text
-                        color: Theme.text
+                        color: area.containsMouse ? Theme.bg : Theme.bright
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize - 1
                     }
