@@ -3,6 +3,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Widgets
 import Quickshell.Services.Pipewire
+import Quickshell.Services.UPower
 import Quickshell.Services.SystemTray
 import QtQuick
 import QtQuick.Layouts
@@ -17,34 +18,46 @@ Variants {
 
         anchors { top: true; left: true; right: true }
         implicitHeight: Theme.barHeight
-        color: Theme.bg
+        color: submap === "resize" ? "#bf616a" : Theme.bg
 
-        property string cpu: "-"
-        property string ram: "-"
-        property string temp: "-"
-        property string disk: "-"
+        property string submap: ""
+        Connections {
+            target: Hyprland
+            function onRawEvent(e) {
+                if (e.name === "submap") bar.submap = e.data
+                else if (/window|workspace/.test(e.name)) clients.running = true
+            }
+        }
+
+        // workspace id -> { addr, name } of the first window opened there (kept until it closes or moves away)
+        property var firstApp: ({})
+        Process {
+            id: clients
+            command: ["hyprctl", "clients", "-j"]
+            running: true
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    let list = []
+                    try { list = JSON.parse(text) } catch (e) { return }
+                    const old = bar.firstApp, next = {}
+                    for (const c of list) {
+                        if (!c.mapped || c.workspace.id < 1) continue
+                        const id = c.workspace.id
+                        const keep = old[id] && list.some(w => w.address === old[id].addr && w.workspace.id === id)
+                        if (keep) next[id] = old[id]
+                        else if (!next[id]) next[id] = { addr: c.address, name: c.class }
+                    }
+                    bar.firstApp = next
+                }
+            }
+        }
+
         property var sink: Pipewire.defaultAudioSink
         readonly property int focusedId: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
         readonly property int highestWs: {
             let m = 0
             for (const w of Hyprland.workspaces.values) if (w.id > m) m = w.id
             return m
-        }
-
-        // cpu / ram / temperature / disk, measured by stats.sh every few seconds
-        Process {
-            id: stats
-            command: ["sh", Quickshell.shellPath("stats.sh")]
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    const p = text.trim().split(" ")
-                    if (p.length === 4) { bar.cpu = p[0]; bar.ram = p[1]; bar.temp = p[2]; bar.disk = p[3] }
-                }
-            }
-        }
-        Timer {
-            interval: 3000; running: true; repeat: true; triggeredOnStart: true
-            onTriggered: stats.running = true
         }
 
         PwObjectTracker { objects: [bar.sink] }
@@ -54,9 +67,9 @@ Variants {
         // middle: date and time
         Text {
             anchors.centerIn: parent
-            text: Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
+            text: bar.submap === "resize" ? "RESIZE" : Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
             color: Theme.bright
-            font.family: Theme.font
+            font.family: Theme.barFont
             font.pixelSize: Theme.fontSize
         }
 
@@ -71,14 +84,26 @@ Variants {
                     required property int index
                     readonly property int wsId: index + 1
                     readonly property bool active: bar.focusedId === wsId
-                    Layout.preferredWidth: 32
+                    // the icon of the first app opened here (from its desktop entry), the number when empty
+                    readonly property var app: bar.firstApp[wsId]
+                    readonly property var entry: app ? DesktopEntries.heuristicLookup(app.name) : null
+                    Layout.preferredWidth: app ? 36 : 32
                     Layout.fillHeight: true
 
+                    IconImage {
+                        visible: ws.app !== undefined
+                        anchors.centerIn: parent
+                        implicitSize: 18
+                        opacity: ws.active ? 1 : 0.55
+                        source: Quickshell.iconPath(ws.entry ? ws.entry.icon : (ws.app ? ws.app.name.toLowerCase() : ""), "application-x-executable")
+                    }
                     Text {
+                        id: label
+                        visible: ws.app === undefined
                         anchors.centerIn: parent
                         text: ws.wsId
                         color: ws.active ? Theme.bright : Theme.dim
-                        font.family: Theme.font
+                        font.family: Theme.barFont
                         font.pixelSize: Theme.fontSize
                     }
                     Rectangle {
@@ -95,28 +120,11 @@ Variants {
             }
         }
 
-        // right: stats, volume, tray (network and other applets live in the tray)
+        // right, left to right: notifications, tray (network and other applets live there), volume, battery;
+        // the stats are on the desktop (DesktopStats.qml)
         RowLayout {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; rightMargin: 6 }
             spacing: 0
-
-            Stat { text: "CPU " + bar.cpu + "%" }
-            Stat { text: "RAM " + bar.ram + "%" }
-            Stat { text: "TEMP " + bar.temp + "°C"; color: Number(bar.temp) >= 85 ? Theme.bright : Theme.text }
-            Stat { text: "DISK " + bar.disk + "%" }
-            Stat {
-                text: !bar.sink || !bar.sink.audio ? "VOL -" : bar.sink.audio.muted ? "VOL muted" : "VOL " + Math.round(bar.sink.audio.volume * 100) + "%"
-                color: bar.sink && bar.sink.audio && bar.sink.audio.muted ? Theme.dim : Theme.text
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: if (bar.sink && bar.sink.audio) bar.sink.audio.muted = !bar.sink.audio.muted
-                    onWheel: w => {
-                        if (!bar.sink || !bar.sink.audio) return
-                        const v = bar.sink.audio.volume + (w.angleDelta.y > 0 ? 0.05 : -0.05)
-                        bar.sink.audio.volume = Math.max(0, Math.min(2, v))
-                    }
-                }
-            }
 
             Stat {
                 text: "" + (Notifs.count > 0 ? " " + Notifs.count : "")
@@ -147,6 +155,59 @@ Variants {
                         implicitSize: 16
                         source: tray.modelData.icon
                     }
+                }
+            }
+
+            Item {
+                readonly property bool muted: !bar.sink || !bar.sink.audio || bar.sink.audio.muted
+                implicitWidth: volRow.width + 8
+                Layout.fillHeight: true
+                Row {
+                    id: volRow
+                    spacing: 3
+                    anchors.centerIn: parent
+                    StatIcon { kind: "volume"; muted: parent.parent.muted; level: bar.sink && bar.sink.audio ? bar.sink.audio.volume : 0; color: parent.parent.muted ? Theme.dim : Theme.text; anchors.verticalCenter: parent.verticalCenter }
+                    Text {
+                        text: bar.sink && bar.sink.audio && !bar.sink.audio.muted ? Math.round(bar.sink.audio.volume * 100) + "%" : ""
+                        visible: text !== ""
+                        color: Theme.text
+                        font.family: Theme.barFont
+                        font.pixelSize: Theme.fontSize
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: if (bar.sink && bar.sink.audio) bar.sink.audio.muted = !bar.sink.audio.muted
+                    onWheel: w => {
+                        if (!bar.sink || !bar.sink.audio) return
+                        const v = bar.sink.audio.volume + (w.angleDelta.y > 0 ? 0.05 : -0.05)
+                        bar.sink.audio.volume = Math.max(0, Math.min(2, v))
+                    }
+                }
+            }
+
+            Row {
+                id: batRow
+                readonly property var bat: UPower.displayDevice
+                visible: bat && bat.isPresent
+                spacing: 3
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                Layout.alignment: Qt.AlignVCenter
+                StatIcon {
+                    kind: "battery"
+                    level: batRow.bat ? batRow.bat.percentage : 0
+                    charging: batRow.bat ? batRow.bat.state === UPowerDeviceState.Charging : false
+                    color: charging ? "#a3be8c" : batRow.bat && batRow.bat.percentage < 0.15 ? Theme.bright : Theme.text
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: batRow.bat ? Math.round(batRow.bat.percentage * 100) + "%" : ""
+                    color: batRow.bat && batRow.bat.state === UPowerDeviceState.Charging ? "#a3be8c" : Theme.text
+                    font.family: Theme.barFont
+                    font.pixelSize: Theme.fontSize
+                    anchors.verticalCenter: parent.verticalCenter
                 }
             }
         }

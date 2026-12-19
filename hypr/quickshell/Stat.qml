@@ -4,7 +4,7 @@ import QtQuick.Layouts
 // one text item in the bar, with even spacing
 Text {
     color: Theme.text
-    font.family: Theme.font
+    font.family: Theme.barFont
     font.pixelSize: Theme.fontSize
     leftPadding: 14
     rightPadding: 14

@@ -11,6 +11,7 @@ QtObject {
     readonly property color bright: "#ffffff"
     readonly property color accent: "#81a1c1"
     readonly property string font: "JetBrainsMono Nerd Font"
+    readonly property string barFont: "Adwaita Sans"
     readonly property int fontSize: 13
     readonly property int barHeight: 30
 }
