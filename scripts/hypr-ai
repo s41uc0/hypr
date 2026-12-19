@@ -10,6 +10,7 @@ set -u
 # the queue prompt needs readline (bind, set -o emacs); a bash built without it (nix's default
 # script shell) starts the first bash on PATH instead, once
 if [ -z "$(type -t bind)" ] && [ -z "${HYPR_AI_REEXEC:-}" ]; then HYPR_AI_REEXEC=1 exec bash "$0" "$@"; fi
+unset HYPR_AI_REEXEC   # the tile starts this script anew and must get its own re-exec
 DIR="${HYPR_DIR:-$HOME/.config/hypr}"
 CONF="$DIR/hyprland.lua"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai"
