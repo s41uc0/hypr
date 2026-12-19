@@ -7,6 +7,9 @@
 # recalls old ones); after the first change the tile closes unless one is queued within
 # HYPR_AI_WAIT seconds, and once you have continued it stays open (Ctrl-D closes).
 set -u
+# the queue prompt needs readline (bind, set -o emacs); a bash built without it (nix's default
+# script shell) starts the first bash on PATH instead, once
+if [ -z "$(type -t bind)" ] && [ -z "${HYPR_AI_REEXEC:-}" ]; then HYPR_AI_REEXEC=1 exec bash "$0" "$@"; fi
 DIR="${HYPR_DIR:-$HOME/.config/hypr}"
 CONF="$DIR/hyprland.lua"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai"

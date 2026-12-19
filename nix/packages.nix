@@ -9,8 +9,7 @@ rec {
 
   hypr-ai = pkgs.writeShellApplication {
     name = "hypr-ai";
-    runtimeShell = "${pkgs.bashInteractive}/bin/bash";   # readline: the queue prompt needs bind and set -o emacs
-    runtimeInputs = with pkgs; [ hyprland quickshell hypr-apply fuzzel libnotify gawk jq coreutils claude-code ];
+    runtimeInputs = with pkgs; [ bashInteractive hyprland quickshell hypr-apply fuzzel libnotify gawk jq coreutils claude-code ];   # bashInteractive: readline for the queue prompt
     text = builtins.readFile ../scripts/hypr-ai;
   };
 
