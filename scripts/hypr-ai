@@ -108,6 +108,7 @@ turn() {
 # recalled old one queues it again. After the first change the tile closes unless something was
 # queued within HYPR_AI_WAIT seconds; once you have continued it stays open (Ctrl-D closes after
 # the running turn).
+set +e   # the nix wrapper sets errexit; here read, wait and ls fail on purpose
 main=$$
 RUN=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/hypr-ai.XXXXXX")
 Q="$RUN/q"; mkdir "$Q"
