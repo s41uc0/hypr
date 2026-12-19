@@ -120,15 +120,16 @@ enqueue() { # text
 }
 
 dispatch() {
-  local f text mode=first idle=0
+  local files text mode=first idle=0
   while :; do
     [ -e "$RUN/stop" ] && return
-    f=$(ls "$Q" | head -n1)
-    if [ -n "$f" ] && mv "$Q/$f" "$RUN/cur" 2>/dev/null; then
+    files=("$Q"/*)   # ids are zero-padded, so glob order is queue order
+    if [ -e "${files[0]}" ] && mv "${files[0]}" "$RUN/cur" 2>/dev/null; then
       text=$(<"$RUN/cur")
       turn "$text" "$mode"
       mode=again; idle=0
-      if [ ! -e "$RUN/continued" ] && [ -z "$(ls "$Q")" ]; then
+      files=("$Q"/*)
+      if [ ! -e "$RUN/continued" ] && [ ! -e "${files[0]}" ]; then
         printf '\n%sDone. Queue a follow-up within %ss, or this closes.%s\n' "$dim" "$HYPR_AI_WAIT" "$off"
       fi
       continue
@@ -148,8 +149,12 @@ pos=-1; ed_id=""; draft=""; cands_id=(); cands_txt=()
 hist_up() {
   if [ "$pos" -lt 0 ]; then
     cands_id=(); cands_txt=(); draft=$READLINE_LINE
-    local f t
-    for f in $(ls -r "$Q"); do cands_id+=("$f"); cands_txt+=("$(<"$Q/$f")"); done
+    local t
+    local files=("$Q"/*) i
+    for ((i = ${#files[@]} - 1; i >= 0; i--)); do
+      [ -e "${files[i]}" ] || continue
+      cands_id+=("${files[i]##*/}"); cands_txt+=("$(<"${files[i]}")")
+    done
     for t in "${past[@]}"; do cands_id+=(""); cands_txt+=("$t"); done
   fi
   [ $((pos + 1)) -lt "${#cands_txt[@]}" ] || return 0
