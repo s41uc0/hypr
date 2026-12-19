@@ -3,8 +3,9 @@
 #   hypr-ai ["what to change"]   ask (quickshell prompt, else fuzzel), then open the tile
 #   hypr-ai --run "what to change"   the work itself, inside the tile
 # Every change is validated and reloaded by hypr-apply and rolled back when it fails (the
-# error goes back to Claude). After each change there are HYPR_AI_WAIT seconds to press
-# HYPR_AI_CONTINUE_KEY and carry on in the same session; otherwise the tile closes.
+# error goes back to Claude). Follow-ups typed while one runs are queued (Up edits pending ones or
+# recalls old ones); after the first change the tile closes unless one is queued within
+# HYPR_AI_WAIT seconds, and once you have continued it stays open (Ctrl-D closes).
 set -u
 DIR="${HYPR_DIR:-$HOME/.config/hypr}"
 CONF="$DIR/hyprland.lua"
@@ -14,8 +15,7 @@ LOG="$STATE/hypr-ai.log"
 HYPR_AI_PROMPT="hypr> "
 HYPR_AI_MODEL="${HYPR_AI_MODEL:-sonnet}"
 HYPR_AI_FUZZEL_ARGS="--width 70 --lines 0"
-HYPR_AI_WAIT=10           # seconds to press the key below after a change
-HYPR_AI_CONTINUE_KEY="c"  # continues the session; Enter, any other key or no key closes the tile
+HYPR_AI_WAIT=10           # seconds to start a follow-up after the first change, else the tile closes
 # settings the user (or claude) can change without touching this script
 # shellcheck source=/dev/null
 [ -f "$DIR/hypr-ai.conf" ] && . "$DIR/hypr-ai.conf"
@@ -102,13 +102,92 @@ turn() {
   notify-send "Hypr AI" "$result"
 }
 
-turn "$text" first
-while :; do
-  printf '\n%sPress %s within %ss to continue this session, Enter to close...%s ' "$dim" "$HYPR_AI_CONTINUE_KEY" "$HYPR_AI_WAIT" "$off"
-  read -rsn1 -t "$HYPR_AI_WAIT" key || break
-  echo
-  [ "$key" = "$HYPR_AI_CONTINUE_KEY" ] || break
-  read -rep "✦ " text || break
-  [ -n "$text" ] || break
-  turn "$text" again
+# The prompt below stays open while turns run. Enter queues a follow-up; a dispatcher runs the
+# queue in order in the same session. Up/Down walk the pending (unsent) follow-ups first, then the
+# history of earlier ones: Enter on a recalled pending one replaces it (empty deletes it), on a
+# recalled old one queues it again. After the first change the tile closes unless something was
+# queued within HYPR_AI_WAIT seconds; once you have continued it stays open (Ctrl-D closes after
+# the running turn).
+main=$$
+RUN=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/hypr-ai.XXXXXX")
+Q="$RUN/q"; mkdir "$Q"
+HIST="$STATE/prompt-history"
+seq=0
+
+enqueue() { # text
+  seq=$((seq + 1)); local id; id=$(printf '%06d' "$seq")
+  printf '%s\n' "$1" > "$RUN/t.$id" && mv "$RUN/t.$id" "$Q/$id"
+}
+
+dispatch() {
+  local f text mode=first idle=0
+  while :; do
+    [ -e "$RUN/stop" ] && return
+    f=$(ls "$Q" | head -n1)
+    if [ -n "$f" ] && mv "$Q/$f" "$RUN/cur" 2>/dev/null; then
+      text=$(<"$RUN/cur")
+      turn "$text" "$mode"
+      mode=again; idle=0
+      if [ ! -e "$RUN/continued" ] && [ -z "$(ls "$Q")" ]; then
+        printf '\n%sDone. Queue a follow-up within %ss, or this closes.%s\n' "$dim" "$HYPR_AI_WAIT" "$off"
+      fi
+      continue
+    fi
+    if [ "$mode" = again ] && [ ! -e "$RUN/continued" ]; then
+      idle=$((idle + 1))
+      if [ "$idle" -ge $((HYPR_AI_WAIT * 10)) ]; then rm -rf "$RUN"; kill -9 "$main"; exit 0; fi
+    fi
+    sleep 0.1
+  done
+}
+
+# history: newest first, de-duplicated
+mapfile -t past < <(tac "$HIST" 2>/dev/null | awk '!s[$0]++' | head -n 200)
+pos=-1; ed_id=""; draft=""; cands_id=(); cands_txt=()
+
+hist_up() {
+  if [ "$pos" -lt 0 ]; then
+    cands_id=(); cands_txt=(); draft=$READLINE_LINE
+    local f t
+    for f in $(ls -r "$Q"); do cands_id+=("$f"); cands_txt+=("$(<"$Q/$f")"); done
+    for t in "${past[@]}"; do cands_id+=(""); cands_txt+=("$t"); done
+  fi
+  [ $((pos + 1)) -lt "${#cands_txt[@]}" ] || return 0
+  pos=$((pos + 1)); READLINE_LINE=${cands_txt[$pos]}; ed_id=${cands_id[$pos]}
+  READLINE_POINT=${#READLINE_LINE}
+}
+hist_down() {
+  [ "$pos" -ge 0 ] || return 0
+  pos=$((pos - 1))
+  if [ "$pos" -lt 0 ]; then READLINE_LINE=$draft; ed_id=""
+  else READLINE_LINE=${cands_txt[$pos]}; ed_id=${cands_id[$pos]}; fi
+  READLINE_POINT=${#READLINE_LINE}
+}
+bind -x '"\e[A": hist_up'; bind -x '"\eOA": hist_up'
+bind -x '"\e[B": hist_down'; bind -x '"\eOB": hist_down'
+
+enqueue "$text"
+dispatch &
+dpid=$!
+printf '%s(type a follow-up and press Enter to queue it; Up edits pending or recalls old ones)%s\n' "$dim" "$off"
+
+while IFS= read -rep "✦ " line; do
+  if [ -n "$ed_id" ] && [ -e "$Q/$ed_id" ]; then
+    if [ -n "$line" ]; then
+      printf '%s\n' "$line" > "$RUN/t.$ed_id" && mv "$RUN/t.$ed_id" "$Q/$ed_id"
+      printf '%supdated%s\n' "$dim" "$off"
+    else
+      rm -f "$Q/$ed_id"; printf '%sremoved%s\n' "$dim" "$off"
+    fi
+  elif [ -n "$line" ]; then
+    enqueue "$line"
+  fi
+  if [ -n "$line" ]; then
+    : > "$RUN/continued"
+    printf '%s\n' "$line" >> "$HIST"; past=("$line" "${past[@]}")
+  fi
+  pos=-1; ed_id=""
 done
+: > "$RUN/stop"
+wait "$dpid"
+rm -rf "$RUN"
