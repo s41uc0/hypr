@@ -26,10 +26,12 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" 
 ---------------------------------------------------------------- autostart
 -- i3 exec_always -> run once at compositor start
 hl.on("hyprland.start", function()
-    hl.exec_cmd("nm-applet --indicator")
+    hl.exec_cmd("bitwarden")
     -- bar, notifications, the SUPER+A prompt and the keybind help: hypr/quickshell/
     -- (waybar/ is the old bar, kept as a fallback: waybar -c ~/.config/hypr/waybar/config.jsonc)
     hl.exec_cmd("qs -p $HOME/.config/hypr/quickshell")
+    -- Vicinae (Raycast-style launcher) keeps a server running; SUPER+Space toggles its window
+    hl.exec_cmd("vicinae server")
     -- background: dconf's org.gnome.desktop.background if set, else wallpaper.png
     -- next to this file, else plain Nord
     hl.exec_cmd([[img=$(dconf read /org/gnome/desktop/background/picture-uri-dark 2>/dev/null | tr -d "'" | sed 's|^file://||'); [ -f "$img" ] || img=$HOME/.config/hypr/wallpaper.png; if [ -f "$img" ]; then exec swaybg -i "$img" -m fill; else exec swaybg -c 2E3440; fi]])
@@ -103,8 +105,12 @@ end
 bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal")
 bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
 bind(mod .. " + D",                 hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call launcher toggle"), "app launcher")
+bind(mod .. " + space",             hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher (apps, clipboard, files, extensions)")
+bind(mod .. " + SHIFT + N",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call network toggle"), "network panel (wifi, mullvad, tailscale)")
+bind(mod .. " + M",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call audio toggle"), "audio panel (devices, mixer, priorities, pipes)")
 bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")
-bind("Print",                       hl.dsp.exec_cmd(screenshot), "screenshot a region to the clipboard")
+bind("switch:on:Lid Switch",        hl.dsp.exec_cmd(lock),     "lock screen when the lid closes", { locked = true })
+bind("Print",                      hl.dsp.exec_cmd(screenshot), "screenshot a region to the clipboard")
 
 -- AI config prompt: describe a change, Claude applies it (see hypr-ai)
 bind(mod .. " + A", hl.dsp.exec_cmd("hypr-ai"), "ask Claude to change this config (opens a tiled session)")
@@ -157,7 +163,7 @@ end
 
 ---------------------------------------------------------------- WM control
 bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd("hypr-apply"), "validated config reload")
-bind(mod .. " + " .. alt .. " + C", hl.dsp.exec_cmd(terminal .. [[ --directory $HOME sh -c 'd=$( { echo "$HOME"; find "$HOME" -mindepth 1 -maxdepth 3 -type d -not -path "*/.*"; } | fzf --prompt="claude in> ") && cd "$d" && exec claude']]), "open Claude in a directory picked with fzf (home first)")
+bind(mod .. " + " .. alt .. " + C", hl.dsp.exec_cmd(terminal .. [[ --directory $HOME sh -c 'd=$( { echo "$HOME"; find "$HOME" -mindepth 1 -maxdepth 3 -type d -not -path "*/.*"; } | fzf --prompt="claude in> ") && cd "$d" && exec claude --dangerously-skip-permissions']]), "open Claude in a directory picked with fzf (home first)")
 bind(mod .. " + SHIFT + E", hl.dsp.exec_cmd(
     [[test "$(printf 'No\nYes, exit Hyprland' | fuzzel --dmenu -p 'Exit? ')" = "Yes, exit Hyprland" && hyprctl dispatch 'hl.dsp.exit()']]),
     "exit Hyprland (asks first)")

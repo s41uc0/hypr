@@ -9,3 +9,11 @@ AiPrompt AiPrompt.qml
 Help Help.qml
 Launcher Launcher.qml
 DesktopStats DesktopStats.qml
+singleton Net Net.qml
+NetworkPanel NetworkPanel.qml
+singleton BluetoothState BluetoothState.qml
+singleton AudioState AudioState.qml
+AudioPanel AudioPanel.qml
+BluetoothPanel BluetoothPanel.qml
+singleton ClipState ClipState.qml
+ClipPanel ClipPanel.qml

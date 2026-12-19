@@ -2,7 +2,7 @@ import Quickshell
 import QtQuick
 import QtQuick.Effects
 
-// small bar icon: kind = cpu | ram | temp | disk | battery | volume
+// small bar icon: kind = cpu | ram | temp | disk | battery | volume | mic | wifi | vpn | bluetooth
 // Papirus' symbolic icons tinted with `color`; Papirus has none for ram, so that one is drawn
 // level (0..1) picks the battery step or the volume waves, charging adds the bolt, muted crosses the volume
 Item {
@@ -30,6 +30,13 @@ Item {
             if (muted) return "audio-volume-muted-symbolic"
             return "audio-volume-" + (level <= 0.33 ? "low" : level <= 0.66 ? "medium" : "high") + "-symbolic"
         }
+        if (kind === "wifi") {
+            if (level < 0) return "network-wireless-offline-symbolic"
+            return "network-wireless-signal-" + (level <= 0.2 ? "none" : level <= 0.4 ? "weak" : level <= 0.6 ? "ok" : level <= 0.8 ? "good" : "excellent") + "-symbolic"
+        }
+        if (kind === "mic") return "audio-input-microphone-symbolic"
+        if (kind === "vpn") return "network-vpn-symbolic"
+        if (kind === "bluetooth") return level < 0 ? "bluetooth-disabled-symbolic" : "bluetooth-active-symbolic"
         return ""
     }
 

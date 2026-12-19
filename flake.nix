@@ -16,7 +16,9 @@
       # use your own hyprland: (inputs.hypr.lib.packagesFor { inherit pkgs; hyprland = ...; }).hypr-ai
       lib.packagesFor = args: import ./nix/packages.nix args;
 
-      packages.${system} = import ./nix/packages.nix { inherit pkgs; };
+      packages.${system} =
+        let p = import ./nix/packages.nix { inherit pkgs; };
+        in p // { default = p.hypr-session; };
 
       # the config itself: link or copy this into ~/.config/hypr
       configDir = ./hypr;

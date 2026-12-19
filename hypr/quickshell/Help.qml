@@ -76,6 +76,14 @@ Scope {
                     selectionColor: Theme.accent
                     Keys.onEscapePressed: root.open = false
                     Keys.onReturnPressed: root.open = false
+                    // the list scrolls with the arrows while the filter keeps the focus
+                    function scroll(dy) { helpList.contentY = Math.max(0, Math.min(Math.max(0, helpList.contentHeight - helpList.height), helpList.contentY + dy)) }
+                    Keys.onUpPressed: scroll(-40)
+                    Keys.onDownPressed: scroll(40)
+                    Keys.onPressed: e => {
+                        if (e.key === Qt.Key_PageUp) { scroll(-helpList.height); e.accepted = true }
+                        else if (e.key === Qt.Key_PageDown) { scroll(helpList.height); e.accepted = true }
+                    }
                     Text {
                         visible: search.text === ""
                         text: "filter keybinds"
@@ -85,6 +93,7 @@ Scope {
                 }
 
                 ListView {
+                    id: helpList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true

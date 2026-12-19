@@ -9,6 +9,10 @@ ShellRoot {
     AiPrompt {}
     Help {}
     Launcher {}
+    NetworkPanel {}
+    BluetoothPanel {}
+    AudioPanel {}
+    ClipPanel {}
     DesktopStats {}
     // loaded on its own: it needs QtMultimedia, and a missing module must not take the bar down
     Loader { source: "Lock.qml" }

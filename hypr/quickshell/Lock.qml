@@ -26,6 +26,23 @@ Scope {
     property string status: ""
     property bool failed: false
     property bool checking: false
+    property var days: ({})          // "yyyy-MM-dd" -> seconds of film played that day, from the history file
+    property int lastTick: -1        // film position at the previous tick, to tell whether it is playing
+    readonly property string histFile: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/hypr-lock/history"
+    readonly property string today: Qt.formatDate(time.date, "yyyy-MM-dd")
+    // average seconds played per day over the days that have history; 0 when unknown
+    readonly property real perDay: {
+        const v = Object.values(root.days)
+        return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0
+    }
+    // best guess of when the film is done: what is left, at the usual amount per day
+    // capped at 10 years until there are a week of days to average over
+    readonly property var eta: {
+        if (root.total <= 0) return null
+        const cap = time.date.getTime() + 10 * 365.25 * 86400000
+        const guess = root.perDay > 0 ? time.date.getTime() + (root.total - root.pos / 1000) / root.perDay * 86400000 : cap
+        return new Date(Object.keys(root.days).length < 7 ? Math.min(guess, cap) : guess)
+    }
 
     // spacing scale, base 16 px, each step x1.618 (golden-spacing)
     readonly property int sp2xs: 4
@@ -48,6 +65,8 @@ Scope {
             saved.reload()
             root.pos = (parseInt(saved.text()) || 0) * 1000
             root.readTimeline()
+            root.readHistory()
+            root.lastTick = -1
             root.play(root.pos)
             sessionLock.locked = true
             pam.start()
@@ -107,8 +126,40 @@ Scope {
     }
 
     function save(): void {
-        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$(dirname "$1")" && echo "$2" > "$1"',
-                                 "sh", root.posFile, String(Math.floor(root.pos / 1000))])
+        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$(dirname "$1")" && echo "$2" > "$1" && printf "%s" "$4" > "$3"',
+                                 "sh", root.posFile, String(Math.floor(root.pos / 1000)), root.histFile,
+                                 Object.keys(root.days).map(d => d + " " + root.days[d] + "\n").join("")])
+    }
+
+    function readHistory(): void {
+        history.reload()
+        const d = {}
+        for (const line of history.text().split("\n")) {
+            const f = line.split(" ")
+            if (f.length === 2 && parseInt(f[1]) > 0) d[f[0]] = parseInt(f[1])
+        }
+        root.days = d
+    }
+
+    FileView {
+        id: history
+        path: root.histFile
+        blockLoading: true
+    }
+
+    // counts the seconds the film actually moves, per day
+    Timer {
+        interval: 1000
+        repeat: true
+        running: sessionLock.locked
+        onTriggered: {
+            if (root.lastTick >= 0 && root.pos !== root.lastTick) {
+                const d = Object.assign({}, root.days)
+                d[root.today] = (d[root.today] || 0) + 1
+                root.days = d
+            }
+            root.lastTick = root.pos
+        }
     }
 
     // the position survives a crash or a power cut while locked
@@ -252,6 +303,30 @@ Scope {
                 height: 3
                 width: root.total > 0 ? parent.width * Math.min(1, root.pos / (root.total * 1000)) : 0
                 color: Theme.accent
+            }
+
+            // the percentage watched, under the end of the progressed part
+            Text {
+                visible: root.total > 0
+                y: 3 + root.spXs
+                x: Math.max(root.spXs, Math.min(parent.width - width - root.spXs,
+                    parent.width * Math.min(1, root.pos / (root.total * 1000)) - width) - (etaText.visible ? etaText.width + root.spMd : 0))
+                text: (Math.round(Math.min(1, root.pos / (root.total * 1000)) * 10000) / 100) + "%"
+                color: Theme.text
+                opacity: 0.75
+                font { family: root.noteFont; pixelSize: 11 }
+            }
+
+            // estimated finish, right of the progress bar, from the usual playing time per day
+            Text {
+                id: etaText
+                visible: root.eta !== null
+                y: 3 + root.spXs
+                anchors { right: parent.right; rightMargin: root.spXs }
+                text: root.eta ? "eta " + Qt.formatDate(root.eta, "d MMM yyyy") : ""
+                color: Theme.text
+                opacity: 0.75
+                font { family: root.noteFont; pixelSize: 11 }
             }
 
             // password bar, bottom middle; a wrong password turns it red

@@ -6,6 +6,7 @@ import QtQuick.Layouts
 Rectangle {
     id: card
     required property var notif
+    property bool current: false   // picked with the keyboard
     property bool popup: false   // popup: clicking only hides it; centre: clicking dismisses
     property bool expanded: false
     property bool canExpand: false   // set once the body has been truncated
@@ -13,8 +14,8 @@ Rectangle {
 
     implicitHeight: col.implicitHeight + 24
     color: Theme.bgAlt
-    border.color: notif.urgency === NotificationUrgency.Critical ? Theme.bright : Theme.line
-    border.width: 1
+    border.color: current ? Theme.accent : (notif.urgency === NotificationUrgency.Critical ? Theme.bright : Theme.line)
+    border.width: current ? 2 : 1
 
     MouseArea {
         anchors.fill: parent

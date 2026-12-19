@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Bluetooth
 import Quickshell.Widgets
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
@@ -120,18 +121,34 @@ Variants {
             }
         }
 
-        // right, left to right: notifications, tray (network and other applets live there), volume, battery;
+        // right, left to right: clipboard, tray, network, bluetooth, volume, battery, notifications;
         // the stats are on the desktop (DesktopStats.qml)
         RowLayout {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; rightMargin: 6 }
             spacing: 0
 
+            // NOTE: hidden leftover of the notifications button, which now sits at the right end
+            // (last in this row) and only reuses bellSrc.text. TODO: move the bell glyph
+            // (U+F0F3) and the count text into that button and delete this block.
             Stat {
+                id: bellSrc
+                visible: false
                 text: "" + (Notifs.count > 0 ? " " + Notifs.count : "")
                 color: Notifs.count > 0 ? Theme.bright : Theme.dim
+                font.pixelSize: 18
                 MouseArea {
                     anchors.fill: parent
                     onClicked: Notifs.centreOpen = !Notifs.centreOpen
+                }
+            }
+
+            Stat {
+                text: ""
+                color: ClipState.panelOpen ? Theme.bright : Theme.dim
+                font.pixelSize: 18
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: ClipState.panelOpen = !ClipState.panelOpen
                 }
             }
 
@@ -152,10 +169,42 @@ Variants {
                     }
                     IconImage {
                         anchors.centerIn: parent
-                        implicitSize: 16
+                        implicitSize: 18
                         source: tray.modelData.icon
                     }
                 }
+            }
+
+            // one icon for the network panel: wifi signal, green while a vpn is up
+            Item {
+                implicitWidth: 28
+                Layout.fillHeight: true
+                StatIcon {
+                    anchors.centerIn: parent
+                    width: 18; height: 18
+                    kind: "wifi"
+                    level: Net.wifiOn && Net.wifiSsid !== "" ? Net.wifiSignal : -1
+                    color: Net.mullvadUp || Net.tailscaleUp ? "#a3be8c" : (Net.wifiSsid !== "" ? Theme.text : Theme.dim)
+                }
+                MouseArea { anchors.fill: parent; onClicked: Net.panelOpen = !Net.panelOpen }
+            }
+
+            // bluetooth: lit while a device is connected, dim when the adapter is off
+            Item {
+                readonly property var adapter: Bluetooth.defaultAdapter
+                readonly property bool on: adapter !== null && adapter.enabled
+                readonly property bool linked: on && adapter.devices.values.some(d => d.connected)
+                implicitWidth: 28
+                Layout.fillHeight: true
+                visible: adapter !== null
+                StatIcon {
+                    anchors.centerIn: parent
+                    width: 18; height: 18
+                    kind: "bluetooth"
+                    level: parent.on ? 1 : -1
+                    color: parent.linked ? Theme.bright : (parent.on ? Theme.text : Theme.dim)
+                }
+                MouseArea { anchors.fill: parent; onClicked: BluetoothState.panelOpen = !BluetoothState.panelOpen }
             }
 
             Item {
@@ -166,7 +215,7 @@ Variants {
                     id: volRow
                     spacing: 3
                     anchors.centerIn: parent
-                    StatIcon { kind: "volume"; muted: parent.parent.muted; level: bar.sink && bar.sink.audio ? bar.sink.audio.volume : 0; color: parent.parent.muted ? Theme.dim : Theme.text; anchors.verticalCenter: parent.verticalCenter }
+                    StatIcon { width: 18; height: 18; kind: "volume"; muted: parent.parent.muted; level: bar.sink && bar.sink.audio ? bar.sink.audio.volume : 0; color: parent.parent.muted ? Theme.dim : Theme.text; anchors.verticalCenter: parent.verticalCenter }
                     Text {
                         text: bar.sink && bar.sink.audio && !bar.sink.audio.muted ? Math.round(bar.sink.audio.volume * 100) + "%" : ""
                         visible: text !== ""
@@ -176,9 +225,14 @@ Variants {
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
+                // click: the audio panel, middle click: mute, wheel: volume
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: if (bar.sink && bar.sink.audio) bar.sink.audio.muted = !bar.sink.audio.muted
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.MiddleButton) { if (bar.sink && bar.sink.audio) bar.sink.audio.muted = !bar.sink.audio.muted }
+                        else AudioState.panelOpen = !AudioState.panelOpen
+                    }
                     onWheel: w => {
                         if (!bar.sink || !bar.sink.audio) return
                         const v = bar.sink.audio.volume + (w.angleDelta.y > 0 ? 0.05 : -0.05)
@@ -196,6 +250,7 @@ Variants {
                 Layout.rightMargin: 4
                 Layout.alignment: Qt.AlignVCenter
                 StatIcon {
+                    width: 18; height: 18
                     kind: "battery"
                     level: batRow.bat ? batRow.bat.percentage : 0
                     charging: batRow.bat ? batRow.bat.state === UPowerDeviceState.Charging : false
@@ -208,6 +263,16 @@ Variants {
                     font.family: Theme.barFont
                     font.pixelSize: Theme.fontSize
                     anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            Stat {
+                text: bellSrc.text
+                color: Notifs.count > 0 ? Theme.bright : Theme.dim
+                font.pixelSize: 18
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: Notifs.centreOpen = !Notifs.centreOpen
                 }
             }
         }

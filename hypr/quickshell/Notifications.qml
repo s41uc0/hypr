@@ -57,6 +57,9 @@ Scope {
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
+        // arrows pick a notification, Enter or Delete dismisses it, shift+Delete clears all, Escape closes
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        onVisibleChanged: if (visible) { centreList.currentIndex = 0; centreList.forceActiveFocus() }
 
         Rectangle {
             anchors.fill: parent
@@ -78,18 +81,36 @@ Scope {
                         font.pixelSize: Theme.fontSize
                         font.bold: true
                     }
+                    // reachable with the keyboard: up from the first notification, left and right between these, down to go back
                     Text {
+                        id: clearBtn
                         text: "clear all"
-                        color: Theme.accent
+                        color: activeFocus ? Theme.bright : Theme.accent
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize - 1
+                        font.underline: activeFocus
+                        activeFocusOnTab: true
+                        Keys.onPressed: e => {
+                            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { Notifs.clearAll(); e.accepted = true }
+                            else if (e.key === Qt.Key_Right) { closeBtn.forceActiveFocus(); e.accepted = true }
+                            else if (e.key === Qt.Key_Down) { centreList.forceActiveFocus(); e.accepted = true }
+                            else if (e.key === Qt.Key_Escape) { Notifs.centreOpen = false; e.accepted = true }
+                        }
                         MouseArea { anchors { fill: parent; margins: -4 } onClicked: Notifs.clearAll() }
                     }
                     Text {
+                        id: closeBtn
                         text: "✕"
-                        color: Theme.dim
+                        color: activeFocus ? Theme.bright : Theme.dim
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize
+                        activeFocusOnTab: true
+                        Keys.onPressed: e => {
+                            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { Notifs.centreOpen = false; e.accepted = true }
+                            else if (e.key === Qt.Key_Left) { clearBtn.forceActiveFocus(); e.accepted = true }
+                            else if (e.key === Qt.Key_Down) { centreList.forceActiveFocus(); e.accepted = true }
+                            else if (e.key === Qt.Key_Escape) { Notifs.centreOpen = false; e.accepted = true }
+                        }
                         MouseArea { anchors { fill: parent; margins: -4 } onClicked: Notifs.centreOpen = false }
                     }
                 }
@@ -105,15 +126,25 @@ Scope {
                 }
 
                 ListView {
+                    id: centreList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
                     spacing: 8
                     model: Notifs.all
+                    keyNavigationEnabled: true
+                    Keys.onEscapePressed: Notifs.centreOpen = false
+                    Keys.onUpPressed: { if (currentIndex <= 0) clearBtn.forceActiveFocus(); else decrementCurrentIndex() }
+                    Keys.onPressed: e => {
+                        const dismiss = e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space || e.key === Qt.Key_Delete
+                        if (dismiss && (e.modifiers & Qt.ShiftModifier) && e.key === Qt.Key_Delete) { Notifs.clearAll(); e.accepted = true }
+                        else if (dismiss && currentItem) { currentItem.notif.dismiss(); e.accepted = true }
+                    }
                     delegate: NotificationCard {
                         required property var modelData
                         width: ListView.view.width
                         notif: modelData
+                        current: ListView.isCurrentItem && ListView.view.activeFocus
                         onClosed: modelData.dismiss()
                     }
                 }
