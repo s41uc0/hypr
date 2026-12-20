@@ -20,6 +20,32 @@ rec {
     text = builtins.readFile ../scripts/hypr-help;
   };
 
+  hypr-caps-led = pkgs.writeShellApplication {
+    name = "hypr-caps-led";
+    runtimeInputs = with pkgs; [ socat coreutils ];
+    text = builtins.readFile ../scripts/hypr-caps-led;
+  };
+
+  # hypr-caps-led has to write the caps lock led, which is root-only by default.
+  # NixOS loads this when the package is in services.udev.packages.
+  hypr-udev = pkgs.writeTextDir "lib/udev/rules.d/70-hypr-caps-led.rules" ''
+    SUBSYSTEM=="leds", KERNEL=="*::capslock", RUN+="${pkgs.coreutils}/bin/chgrp users /sys/class/leds/%k/brightness", RUN+="${pkgs.coreutils}/bin/chmod g+w /sys/class/leds/%k/brightness"
+  '';
+
+  # The native messaging host of the Vicinae browser extension (browser tabs in the
+  # launcher), pointing at this vicinae's store path so it never goes stale.
+  # NixOS wires it into firefox when the package is in
+  # programs.firefox.nativeMessagingHosts.packages.
+  hypr-native-hosts = pkgs.writeTextDir "lib/mozilla/native-messaging-hosts/com.vicinae.vicinae.json" (
+    builtins.toJSON {
+      name = "com.vicinae.vicinae";
+      description = "Vicinae Native Messaging Host";
+      path = "${pkgs.vicinae}/libexec/vicinae/vicinae-browser-link";
+      type = "stdio";
+      allowed_extensions = [ "firefox@vicinae.com" ];
+    }
+  );
+
   # Install this one and nothing else is missing: it holds the programs that
   # hyprland.lua, the Quickshell UI and the scripts call (kitty, vicinae, grim,
   # wpctl, pw-loopback, nmcli, mullvad, tailscale ...), the three scripts above,
@@ -28,7 +54,7 @@ rec {
   # services: this only puts their command-line tools on the PATH.
   hypr-session = pkgs.buildEnv {
     name = "hypr-session";
-    paths = [ hypr-apply hypr-ai hypr-help hyprland quickshell ] ++ (with pkgs; [
+    paths = [ hypr-apply hypr-ai hypr-help hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell ] ++ (with pkgs; [
       kitty fuzzel fzf vicinae hyprlauncher hyprlock swaybg waybar bitwarden-desktop
       grim slurp wl-clipboard brightnessctl libnotify dconf jq lm_sensors
       wireplumber pipewire networkmanager mullvad-vpn tailscale

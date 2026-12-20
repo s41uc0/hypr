@@ -32,6 +32,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("qs -p $HOME/.config/hypr/quickshell")
     -- Vicinae (Raycast-style launcher) keeps a server running; SUPER+Space toggles its window
     hl.exec_cmd("vicinae server")
+    -- Caps Lock LED on while Vicinae is open
+    hl.exec_cmd("hypr-caps-led")
     -- background: dconf's org.gnome.desktop.background if set, else wallpaper.png
     -- next to this file, else plain Nord
     hl.exec_cmd([[img=$(dconf read /org/gnome/desktop/background/picture-uri-dark 2>/dev/null | tr -d "'" | sed 's|^file://||'); [ -f "$img" ] || img=$HOME/.config/hypr/wallpaper.png; if [ -f "$img" ]; then exec swaybg -i "$img" -m fill; else exec swaybg -c 2E3440; fi]])
@@ -58,6 +60,7 @@ hl.config({
     misc    = { disable_hyprland_logo = true },
     input   = {
         kb_layout    = "us",
+        kb_options   = "caps:menu", -- Caps Lock becomes the Menu key, bound to Vicinae below (it no longer toggles caps)
         follow_mouse = 1,
         touchpad     = { natural_scroll = true },
     },
@@ -106,6 +109,7 @@ bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal"
 bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
 bind(mod .. " + D",                 hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call launcher toggle"), "app launcher")
 bind(mod .. " + space",             hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher (apps, clipboard, files, extensions)")
+bind("Menu",                        hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher on Caps Lock")
 bind(mod .. " + SHIFT + N",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call network toggle"), "network panel (wifi, mullvad, tailscale)")
 bind(mod .. " + M",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call audio toggle"), "audio panel (devices, mixer, priorities, pipes)")
 bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")

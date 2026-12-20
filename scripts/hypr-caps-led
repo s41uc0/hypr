@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Lights the Caps Lock LED while Vicinae is open (Caps Lock is its key, see hyprland.lua).
+# Follows Hyprland's openlayer/closelayer events for the "vicinae" layer-shell namespace.
+# Writing the LED needs a writable /sys/class/leds/*::capslock/brightness (udev rule).
+# Hyprland resets the LEDs from the keyboard state on every modifier change, so
+# while open the LED is set again every 0.2s.
+
+led() {
+    local f
+    for f in /sys/class/leds/*::capslock/brightness; do
+        if [ -w "$f" ]; then echo "$1" > "$f"; fi
+    done
+}
+
+sock="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+open=0
+
+trap 'led 0' EXIT
+led 0
+
+while true; do
+    t=3600
+    if [ "$open" = 1 ]; then t=0.2; fi
+    if IFS= read -r -t "$t" line; then
+        case $line in
+            "openlayer>>vicinae")  open=1; led 1 ;;
+            "closelayer>>vicinae") open=0; led 0 ;;
+        esac
+    else
+        rc=$?
+        # a timeout is above 128; anything else is the socket closing
+        if [ "$rc" -le 128 ]; then break; fi
+        if [ "$open" = 1 ]; then led 1; fi
+    fi
+done < <(socat -u "UNIX-CONNECT:$sock" -)
