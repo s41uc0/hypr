@@ -1,6 +1,6 @@
 # The scripts, built against the hyprland, quickshell and claude-code of whoever uses them,
 # plus `hypr-session`: everything else hyprland.lua and the Quickshell UI run.
-{ pkgs, hyprland ? pkgs.hyprland, quickshell ? pkgs.quickshell }:
+{ pkgs, hyprland ? pkgs.hyprland, quickshell ? pkgs.quickshell, vicinae ? pkgs.vicinae }:
 rec {
   hypr-apply = pkgs.writeShellApplication {
     name = "hypr-apply";
@@ -40,7 +40,7 @@ rec {
     builtins.toJSON {
       name = "com.vicinae.vicinae";
       description = "Vicinae Native Messaging Host";
-      path = "${pkgs.vicinae}/libexec/vicinae/vicinae-browser-link";
+      path = "${vicinae}/libexec/vicinae/vicinae-browser-link";
       type = "stdio";
       allowed_extensions = [ "firefox@vicinae.com" ];
     }
@@ -54,8 +54,8 @@ rec {
   # services: this only puts their command-line tools on the PATH.
   hypr-session = pkgs.buildEnv {
     name = "hypr-session";
-    paths = [ hypr-apply hypr-ai hypr-help hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell ] ++ (with pkgs; [
-      kitty fuzzel fzf vicinae hyprlauncher hyprlock swaybg waybar bitwarden-desktop
+    paths = [ hypr-apply hypr-ai hypr-help hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell vicinae ] ++ (with pkgs; [
+      kitty fuzzel fzf hyprlauncher hyprlock swaybg waybar bitwarden-desktop
       grim slurp wl-clipboard brightnessctl libnotify dconf jq lm_sensors
       wireplumber pipewire networkmanager mullvad-vpn tailscale
       papirus-icon-theme coreutils gawk gnugrep gnused procps util-linux

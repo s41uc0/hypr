@@ -18,7 +18,7 @@
 
       packages.${system} =
         let p = import ./nix/packages.nix { inherit pkgs; };
-        in p // { default = p.hypr-session; };
+        in p // { default = p.hypr-session; inherit (pkgs) vicinae; };
 
       # the config itself: link or copy this into ~/.config/hypr
       configDir = ./hypr;
