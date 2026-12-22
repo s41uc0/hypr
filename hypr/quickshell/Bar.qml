@@ -10,7 +10,8 @@ import QtQuick
 import QtQuick.Layouts
 
 Variants {
-    model: Quickshell.screens
+    // after the spectrogram surface is mapped (SpectrumState), so the text is stacked above it
+    model: SpectrumState.ready ? Quickshell.screens : []
 
     PanelWindow {
         id: bar
@@ -19,7 +20,7 @@ Variants {
 
         anchors { top: true; left: true; right: true }
         implicitHeight: Theme.barHeight
-        color: submap === "resize" ? "#bf616a" : Theme.bg
+        color: submap === "resize" ? "#bf616a" : "transparent"
 
         property string submap: ""
         Connections {

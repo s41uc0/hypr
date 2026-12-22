@@ -1,5 +1,9 @@
 singleton Theme Theme.qml
 Bar Bar.qml
+singleton BarColors BarColors.qml
+singleton SpectrumState SpectrumState.qml
+BarBackground BarBackground.qml
+BarBackdrop BarBackdrop.qml
 Stat Stat.qml
 StatIcon StatIcon.qml
 Notifications Notifications.qml

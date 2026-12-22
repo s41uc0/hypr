@@ -20,6 +20,33 @@ rec {
     text = builtins.readFile ../scripts/hypr-help;
   };
 
+  # The spectrogram of the bar while sound plays: a native Wayland client (layer-shell surface
+  # behind the bar text) with its own FFT, so the shell does no work for it. pw-record for the audio.
+  hypr-spectro = pkgs.stdenv.mkDerivation {
+    name = "hypr-spectro";
+    dontUnpack = true;
+    nativeBuildInputs = with pkgs; [ makeWrapper pkg-config wayland-scanner ];
+    buildInputs = [ pkgs.wayland ];
+    buildPhase = ''
+      protocols=${pkgs.wayland-protocols}/share/wayland-protocols
+      wlr=${pkgs.wlr-protocols}/share/wlr-protocols
+      for xml in $protocols/stable/xdg-shell/xdg-shell.xml \
+                 $protocols/stable/viewporter/viewporter.xml \
+                 $wlr/unstable/wlr-layer-shell-unstable-v1.xml; do
+        name=$(basename $xml .xml)
+        wayland-scanner client-header $xml $name-client-protocol.h
+        wayland-scanner private-code $xml $name-protocol.c
+      done
+      $CC -O3 -Wall -I. -o hypr-spectro ${../scripts/hypr-spectro.c} \
+        xdg-shell-protocol.c viewporter-protocol.c wlr-layer-shell-unstable-v1-protocol.c \
+        $(pkg-config --cflags --libs wayland-client) -lm
+    '';
+    installPhase = ''
+      install -Dm755 hypr-spectro $out/bin/hypr-spectro
+      wrapProgram $out/bin/hypr-spectro --prefix PATH : ${pkgs.pipewire}/bin
+    '';
+  };
+
   hypr-caps-led = pkgs.writeShellApplication {
     name = "hypr-caps-led";
     runtimeInputs = with pkgs; [ socat coreutils ];
@@ -54,7 +81,7 @@ rec {
   # services: this only puts their command-line tools on the PATH.
   hypr-session = pkgs.buildEnv {
     name = "hypr-session";
-    paths = [ hypr-apply hypr-ai hypr-help hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell vicinae ] ++ (with pkgs; [
+    paths = [ hypr-apply hypr-ai hypr-help hypr-spectro hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell vicinae ] ++ (with pkgs; [
       kitty fuzzel fzf hyprlauncher hyprlock swaybg waybar bitwarden-desktop
       grim slurp wl-clipboard brightnessctl libnotify dconf jq lm_sensors
       wireplumber pipewire networkmanager mullvad-vpn tailscale

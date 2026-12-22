@@ -39,7 +39,12 @@ QS="$DIR/quickshell"
 QSGOOD="$STATE/quickshell-good"
 QSLOG="$STATE/quickshell.log"
 start_qs() {
-  qs -p "$QS" kill >/dev/null 2>&1 || true
+  # every instance, not one: quickshell relaunches itself after a crash (it crashes on shutdown
+  # while the bar background captures the screen), and two shells would mean two bars
+  while id=$(qs -p "$QS" list 2>/dev/null | awk '/^Instance/{gsub(":", "", $2); print $2; exit}') && [ -n "$id" ]; do
+    qs kill -i "$id" >/dev/null 2>&1 || break
+    sleep 0.3
+  done
   sleep 0.3
   : > "$QSLOG"
   if hyprctl version >/dev/null 2>&1; then
