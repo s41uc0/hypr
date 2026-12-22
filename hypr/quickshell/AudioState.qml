@@ -161,8 +161,8 @@ Scope {
     function deviceLabel(n) { return n.description || n.nickname || n.name }
     function appName(n) { return prop(n, "application.name") || n.description || n.name }
     function percent(v) { return Math.round(v * 100) + "%" }
-    // 0..1 position of a linear peak on a -60..0 dB meter
-    function meterPos(peak) { return Math.max(0, Math.min(1, (20 * Math.log(Math.max(peak, 1e-6)) / Math.LN10 + 60) / 60)) }
+    // 0..1 position of a peak as pipewire reports it (cube root of the amplitude) on a -60..0 dB meter
+    function meterPos(peak) { return Math.max(0, Math.min(1, (60 * Math.log(Math.max(peak, 1e-6)) / Math.LN10 + 60) / 60)) }
 
     function internal(n) {
         return /hypr[-_](out|ch|discard)|wavectl-meter/.test(n.name)
@@ -254,6 +254,33 @@ Scope {
     // node properties do not notify, so look again while the panel is open
     Timer { interval: 1000; running: root.panelOpen; repeat: true; onTriggered: root.refresh() }
     Component.onCompleted: refresh()
+
+    // Card profiles with an output (Bluetooth headphones: high quality A2DP, headset HFP/mSBC...): only the
+    // active profile has a sink, so the other formats are listed here and switched with pactl.
+    property var profiles: []       // { card, profile, label, active }
+    Process {
+        id: cardList
+        command: ["pactl", "-f", "json", "list", "cards"]
+        stdout: StdioCollector { onStreamFinished: root.readCards(text) }
+    }
+    Process { id: cardSet }
+    Timer { interval: 3000; running: root.panelOpen; repeat: true; triggeredOnStart: true; onTriggered: if (!cardList.running) cardList.running = true }
+    function readCards(text) {
+        let cards
+        try { cards = JSON.parse(text) } catch (e) { return }
+        const out = []
+        for (const c of cards) {
+            const ps = Object.keys(c.profiles || {}).filter(k => k !== "off" && (c.profiles[k].sinks || 0) > 0 && c.profiles[k].available !== false)
+            if (ps.length < 2) continue
+            const dev = (c.properties && c.properties["device.description"]) || c.name
+            for (const k of ps) out.push({ card: c.name, profile: k, label: dev + "  ·  " + c.profiles[k].description, active: c.active_profile === k })
+        }
+        if (JSON.stringify(out) !== JSON.stringify(profiles)) profiles = out
+    }
+    function setProfile(p) {
+        cardSet.command = ["pactl", "set-card-profile", p.card, p.profile]
+        cardSet.running = true
+    }
 
     function hasNode(name) { return byName[name] !== undefined }
     function setDefaultSink(n) { Pipewire.preferredDefaultAudioSink = n }

@@ -20,6 +20,14 @@ rec {
     text = builtins.readFile ../scripts/hypr-help;
   };
 
+  # progress of builds, downloads and other long tasks, shown in the bar; on the PATH for every
+  # program and every Claude session (see the progress skill)
+  hypr-progress = pkgs.writeShellApplication {
+    name = "hypr-progress";
+    runtimeInputs = with pkgs; [ jq gawk coreutils gnused inotify-tools ];
+    text = builtins.readFile ../scripts/hypr-progress;
+  };
+
   # The spectrogram of the bar while sound plays: a native Wayland client (layer-shell surface
   # behind the bar text) with its own FFT, so the shell does no work for it. pw-record for the audio.
   hypr-spectro = pkgs.stdenv.mkDerivation {
@@ -75,13 +83,13 @@ rec {
 
   # Install this one and nothing else is missing: it holds the programs that
   # hyprland.lua, the Quickshell UI and the scripts call (kitty, vicinae, grim,
-  # wpctl, pw-loopback, nmcli, mullvad, tailscale ...), the three scripts above,
+  # wpctl, pw-loopback, nmcli, mullvad, tailscale ...), the scripts above,
   # hyprland and quickshell, and the Papirus icons the bar and launcher use.
   # The daemons (NetworkManager, mullvad-daemon, tailscaled, pipewire) are system
   # services: this only puts their command-line tools on the PATH.
   hypr-session = pkgs.buildEnv {
     name = "hypr-session";
-    paths = [ hypr-apply hypr-ai hypr-help hypr-spectro hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell vicinae ] ++ (with pkgs; [
+    paths = [ hypr-apply hypr-ai hypr-help hypr-progress hypr-spectro hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell vicinae ] ++ (with pkgs; [
       kitty fuzzel fzf hyprlauncher hyprlock swaybg waybar bitwarden-desktop
       grim slurp wl-clipboard brightnessctl libnotify dconf jq lm_sensors
       wireplumber pipewire networkmanager mullvad-vpn tailscale

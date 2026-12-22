@@ -27,6 +27,8 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" 
 -- i3 exec_always -> run once at compositor start
 hl.on("hyprland.start", function()
     hl.exec_cmd("bitwarden")
+    hl.exec_cmd("spotify")
+    hl.exec_cmd("discord")
     -- bar, notifications, the SUPER+A prompt and the keybind help: hypr/quickshell/
     -- (waybar/ is the old bar, kept as a fallback: waybar -c ~/.config/hypr/waybar/config.jsonc)
     hl.exec_cmd("qs -p $HOME/.config/hypr/quickshell")
@@ -80,6 +82,11 @@ hl.window_rule({ name = "kitty-no-fullscreen", match = { class = "^kitty$" }, su
 -- the SUPER+A tile is a kitty too (class dev.hypr.ai) and asks for fullscreen the same way
 hl.window_rule({ name = "hypr-ai-tile-no-fullscreen", match = { class = "^dev\\.hypr\\.ai$" }, suppress_event = "fullscreen maximize", fullscreen_state = "0 0" })
 
+-- default workspaces: spotify on 10 (key 0), discord on 9, bitwarden on 8
+hl.window_rule({ name = "spotify-ws",   match = { class = "^[Ss]potify$" },     workspace = "10 silent" })
+hl.window_rule({ name = "discord-ws",   match = { class = "^[Dd]iscord$" },     workspace = "9 silent" })
+hl.window_rule({ name = "bitwarden-ws", match = { class = "^[Bb]itwarden$" },   workspace = "8 silent" })
+
 ---------------------------------------------------------------- workspaces (named like i3)
 local ws_names = { [1] = "main", [2] = "term", [3] = "docs", [4] = "mail", [9] = "bg", [10] = "misc" }
 for i, name in pairs(ws_names) do
@@ -107,11 +114,11 @@ end
 ---------------------------------------------------------------- core binds
 bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal")
 bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
-bind(mod .. " + D",                 hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call launcher toggle"), "app launcher")
 bind(mod .. " + space",             hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher (apps, clipboard, files, extensions)")
 bind("Menu",                        hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher on Caps Lock")
 bind(mod .. " + SHIFT + N",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call network toggle"), "network panel (wifi, mullvad, tailscale)")
 bind(mod .. " + M",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call audio toggle"), "audio panel (devices, mixer, priorities, pipes)")
+bind(mod .. " + P",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call progress toggle"), "task progress (builds, downloads)")
 bind(mod .. " + SHIFT + B",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call bar toggle"), "dynamic bar colours on/off")
 bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")
 bind("switch:on:Lid Switch",        hl.dsp.exec_cmd(lock),     "lock screen when the lid closes", { locked = true })

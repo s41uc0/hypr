@@ -21,3 +21,7 @@ AudioPanel AudioPanel.qml
 BluetoothPanel BluetoothPanel.qml
 singleton ClipState ClipState.qml
 ClipPanel ClipPanel.qml
+singleton CalendarState CalendarState.qml
+CalendarPanel CalendarPanel.qml
+singleton ProgressState ProgressState.qml
+ProgressPanel ProgressPanel.qml

@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Task progress for the Quickshell bar (ProgressState.qml / ProgressPanel.qml): builds,
+# downloads, anything long. One json file per task in $XDG_RUNTIME_DIR/hypr-progress, written
+# atomically, so any number of programs can report at once and nothing needs the shell to run.
+#
+#   hypr-progress start TITLE [--id ID] [--total N] [--unit U] [--pid PID]   prints the id
+#   hypr-progress set ID [--pct P | --done N --total M] [--note TEXT]
+#   hypr-progress done ID | fail ID [NOTE] | rm ID
+#   hypr-progress list [--json]
+#   hypr-progress run [--title T] -- CMD ...    runs CMD, reads its progress from its output
+set -u
+DIR="${HYPR_PROGRESS_DIR:-${XDG_RUNTIME_DIR:-/tmp}/hypr-progress}"
+mkdir -p "$DIR"
+
+now() { date +%s.%N; }
+num() { if [[ ${1:-} =~ ^[0-9]+([.][0-9]+)?$ ]]; then printf '%s' "$1"; else printf null; fi; }
+die() { echo "hypr-progress: $*" >&2; exit 1; }
+
+# apply a jq program to one task file (jq options first, the program last); $now is the time
+upd() {
+  local id=$1 f t
+  shift
+  f="$DIR/$id.json"
+  [ -f "$f" ] || die "no task $id"
+  t=$(mktemp "$DIR/.tmp.XXXXXX")
+  if jq -c --argjson now "$(now)" "$@" "$f" >"$t"; then
+    mv "$t" "$f"
+  else
+    rm -f "$t"
+    return 1
+  fi
+}
+
+# running tasks only: a late update must not undo done/fail
+# shellcheck disable=SC2016  # jq and awk programs are single-quoted on purpose
+SET_JQ='
+. as $o
+| if $o.state != "running" then $o else
+  ($o
+    + (if $done != null and ($total // $o.total) != null then (($total // $o.total) as $tot | {done: $done, total: $tot, pct: (if $tot > 0 then 100 * $done / $tot else null end)})
+       elif $pct != null then {pct: $pct}
+       elif $total != null then {total: $total}
+       else {} end)
+    + (if $hasnote then {note: $note} else {} end)) as $n
+  | ($now - $o.updated) as $dt
+  | (if $n.done != null and $o.done != null and $dt > 0.4 and $n.done > $o.done
+       then ($n.done - $o.done) / $dt else null end) as $inst
+  | (if $inst == null then $o.rate elif $o.rate == null then $inst else $o.rate * 0.7 + $inst * 0.3 end) as $rate
+  | ($now - $o.started) as $el
+  | (if $n.total != null and $n.done != null and ($rate // 0) > 0 then ($n.total - $n.done) / $rate
+     elif $n.pct != null and $n.pct > 0 and $n.pct < 100 and $el > 1 then $el * (100 - $n.pct) / $n.pct
+     else null end) as $eta
+  | $n + {updated: $now, rate: $rate, eta: $eta}
+  end'
+
+# list: finished tasks vanish after a minute, failed ones after five, running ones after 12h
+# shellcheck disable=SC2016  # jq and awk programs are single-quoted on purpose
+EXPIRED_JQ='(.state == "done" and $now - .finished > 60) or (.state == "failed" and $now - .finished > 300) or (.state == "running" and $now - .updated > 43200)'
+
+start_task() {   # title pid -> id
+  local title=$1 pid=${2:-} id="" total=null unit=""
+  shift 2
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --id) id=$2 ;;
+      --total) total=$(num "$2") ;;
+      --unit) unit=$2 ;;
+      --pid) pid=$2 ;;
+      *) die "start: unknown option $1" ;;
+    esac
+    shift 2 || die "start: $1 needs a value"
+  done
+  [ -n "$id" ] || id="$(printf '%s' "$title" | tr -c 'A-Za-z0-9' '-' | cut -c1-24)-$RANDOM"
+  jq -nc --arg id "$id" --arg title "$title" --arg unit "$unit" --argjson total "$total" \
+    --argjson pid "$(num "$pid")" --argjson now "$(now)" \
+    '{id: $id, title: $title, state: "running", pct: null, done: (if $total != null then 0 else null end), total: $total,
+      unit: $unit, started: $now, updated: $now, rate: null, eta: null, note: "", pid: $pid}' \
+    >"$DIR/.tmp.$id"
+  mv "$DIR/.tmp.$id" "$DIR/$id.json"
+  printf '%s\n' "$id"
+}
+
+set_task() {
+  local id=${1:-} pct=null done_=null total=null hasnote=false note=""
+  [ -n "$id" ] || die "set: needs an id"
+  shift
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --pct) pct=$(num "${2:-}") ;;
+      --done) done_=$(num "${2:-}") ;;
+      --total) total=$(num "${2:-}") ;;
+      --note) hasnote=true; note=${2:-} ;;
+      *) die "set: unknown option $1" ;;
+    esac
+    shift 2 || die "set: $1 needs a value"
+  done
+  upd "$id" --argjson pct "$pct" --argjson "done" "$done_" --argjson total "$total" \
+    --argjson hasnote "$hasnote" --arg note "$note" "$SET_JQ"
+}
+
+# shellcheck disable=SC2016  # jq and awk programs are single-quoted on purpose
+finish() {   # id state note
+  upd "$1" --arg state "$2" --arg note "$3" \
+    '. + {state: $state, finished: $now, updated: $now, eta: 0}
+     + (if $state == "done" then {pct: 100} else {} end)
+     + (if $note != "" then {note: $note} else {} end)'
+}
+
+# shellcheck disable=SC2016  # jq and awk programs are single-quoted on purpose
+list_tasks() {
+  local fs all id pid
+  shopt -s nullglob
+  fs=("$DIR"/*.json)
+  if [ ${#fs[@]} -eq 0 ]; then echo '[]'; return; fi
+  all=$(jq -cs '[.[] | select(.id != null)]' "${fs[@]}" 2>/dev/null) || all='[]'
+  # tasks whose process is gone can never finish
+  while read -r id pid; do
+    [ -n "$id" ] && ! kill -0 "$pid" 2>/dev/null && finish "$id" failed "process gone" || true
+  done < <(jq -r '.[] | select(.state == "running" and .pid != null) | "\(.id) \(.pid | floor)"' <<<"$all")
+  while read -r id; do
+    [ -n "$id" ] && rm -f "$DIR/$id.json"
+  done < <(jq -r --argjson now "$(now)" ".[] | select($EXPIRED_JQ) | .id" <<<"$all")
+  all=$(jq -cs '[.[] | select(.id != null)] | sort_by(.started)' "$DIR"/*.json 2>/dev/null) || all='[]'
+  jq -c --argjson now "$(now)" "map(select(($EXPIRED_JQ) | not))" <<<"$all"
+}
+
+# progress out of command output, one "pct N" or "frac DONE TOTAL" line per change:
+# curl's meter, wget, git, pip ("NN%"), nix "[x/y built", ninja "[x/y]", cargo "Building ... x/y", rsync to-chk
+# shellcheck disable=SC2016  # jq and awk programs are single-quoted on purpose
+PARSER='
+BEGIN { RS = "[\r\n]+"; last = ""; lt = 0 }
+function emit(k, a, b,   key, t) {
+  key = k " " a " " b
+  if (key == last) return
+  t = systime()
+  if (k == "frac" && t == lt && a != b) { pend = key; return }
+  last = key; lt = t; pend = ""
+  print key; fflush()
+}
+END { if (pend != "" && pend != last) print pend }
+{
+  if (match($0, /to-chk=([0-9]+)\/([0-9]+)/, m)) emit("frac", m[2] - m[1], m[2])
+  else if (match($0, /\[ *([0-9]+)\/([0-9]+) built/, m)) emit("frac", m[1], m[2])
+  else if (match($0, /^\[ *([0-9]+)\/([0-9]+)\]/, m)) emit("frac", m[1], m[2])
+  else if (match($0, /Building .* ([0-9]+)\/([0-9]+)/, m)) emit("frac", m[1], m[2])
+  else if (match($0, /^ *([0-9]+) +[0-9.]+[kMGTP]? +([0-9]+) /, m)) emit("pct", m[1], "")
+  else {
+    s = $0; p = -1
+    while (match(s, /([0-9]+(\.[0-9]+)?)%/, m)) { p = m[1]; s = substr(s, RSTART + RLENGTH) }
+    if (p >= 0 && p <= 100) emit("pct", int(p), "")
+  }
+}'
+
+run_task() {
+  local title="" id rc
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --title) title=${2:-}; shift 2 || die "run: --title needs a value" ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+  done
+  [ $# -gt 0 ] || die "run: no command"
+  [ -n "$title" ] || title="$*"
+  id=$(start_task "$title" "$$")
+  set +e
+  "$@" 2>&1 | tee >(gawk "$PARSER" | while read -r kind a b; do
+    case $kind in
+      pct) set_task "$id" --pct "$a" ;;
+      frac) set_task "$id" --done "$a" --total "$b" ;;
+    esac
+  done)
+  rc=${PIPESTATUS[0]}
+  set -e
+  sleep 0.2   # the reader above may still be catching up; set_task ignores a finished task anyway
+  if [ "$rc" -eq 0 ]; then finish "$id" "done" ""; else finish "$id" failed "exit $rc"; fi
+  return "$rc"
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+# shellcheck disable=SC2016  # jq and awk programs are single-quoted on purpose
+case $cmd in
+  start) [ $# -gt 0 ] || die "start: needs a title"; start_task "$1" "" "${@:2}" ;;
+  set) set_task "$@" ;;
+  done) [ $# -gt 0 ] || die "done: needs an id"; finish "$1" "done" "" ;;
+  fail) [ $# -gt 0 ] || die "fail: needs an id"; finish "$1" failed "${2:-}" ;;
+  rm) [ $# -gt 0 ] || die "rm: needs an id"; rm -f "$DIR/$1.json" ;;
+  list)
+    if [ "${1:-}" = "--json" ]; then
+      list_tasks
+    else
+      list_tasks | jq -r '.[] | "\(.id)\t\(.state)\t\(if .pct != null then "\(.pct | floor)%" else "-" end)\t\(.title)"'
+    fi ;;
+  run) run_task "$@" ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Services.Pipewire
@@ -16,6 +17,13 @@ Scope {
     IpcHandler {
         target: "audio"
         function toggle(): void { AudioState.panelOpen = !AudioState.panelOpen }
+    }
+
+    // clicking anywhere else closes the panel
+    HyprlandFocusGrab {
+        windows: [win]
+        active: AudioState.panelOpen
+        onCleared: AudioState.panelOpen = false
     }
 
     PanelWindow {
@@ -164,7 +172,20 @@ Scope {
             id: sl
             property real value: 0
             property real maxValue: 1.5
-            property real meter: 0
+            property real meter: 0     // the peak as pipewire reports it: cube root of the amplitude
+            // How loud it is: the power average of the peaks over about 300 ms, in dB on a -48..0 scale, like
+            // a DAW loudness meter (the peak of a 10 ms frame is about 6 dB above its rms, taken off).
+            property real power: 0
+            property real shown: 0
+            Timer {
+                interval: 33; repeat: true; running: sl.power > 1e-12 || sl.meter > 0 || sl.shown > 0
+                onTriggered: {
+                    let amp = sl.meter * sl.meter * sl.meter
+                    sl.power += (amp * amp - sl.power) * 0.1
+                    let db = 10 * Math.log(Math.max(sl.power, 1e-12)) / Math.LN10 - 6
+                    sl.shown = Math.max(0, Math.min(1, (db + 48) / 48))
+                }
+            }
             property bool muted: false
             signal moved(real v)
             signal muteKey
@@ -198,9 +219,9 @@ Scope {
             }
             Rectangle {
                 y: 12
-                width: track.width * sl.meter
+                width: track.width * sl.shown
                 height: 3
-                color: sl.meter > 0.93 ? win.red : sl.meter > 0.8 ? win.yellow : win.green
+                color: sl.shown > 0.95 ? win.red : sl.shown > 0.85 ? win.yellow : win.green
             }
             MouseArea {
                 anchors.fill: parent
@@ -394,7 +415,7 @@ Scope {
                 Slider {
                     value: row.ch ? AudioState.volumeOf(row.oid, row.ch) : 0
                     muted: row.muted
-                    meter: AudioState.meterPos(mon.peak || 0)
+                    meter: mon.peak || 0
                     onMoved: v => { if (row.ch) AudioState.setVolume(row.oid, row.ch, v) }
                     onMuteKey: if (row.ch) AudioState.toggleMute(row.oid, row.ch)
                     onRemoveKey: AudioState.removeChannel(row.oid, row.cid)
@@ -555,7 +576,7 @@ Scope {
                     Master {
                         value: card.system ? (card.sink && card.sink.audio ? card.sink.audio.volume : 0) : (card.o ? card.o.volume : 1)
                         muted: card.system ? (card.sink && card.sink.audio ? card.sink.audio.muted : false) : (card.o ? card.o.muted : false)
-                        meter: AudioState.meterPos(mon.peak || 0)
+                        meter: mon.peak || 0
                         onMoved: v => {
                             if (card.system) { if (card.sink && card.sink.audio) card.sink.audio.volume = v }
                             else AudioState.setOutput(card.oid, { volume: v })
@@ -585,6 +606,16 @@ Scope {
                             text: AudioState.deviceLabel(modelData)
                             lit: AudioState.defaultSink === modelData
                             onClicked: { AudioState.setDefaultSink(modelData); AudioState.menu = "" }
+                        }
+                    }
+
+                    Repeater {
+                        model: card.system && card.rootOpen ? AudioState.profiles : []
+                        delegate: Entry {
+                            required property var modelData
+                            text: modelData.label
+                            lit: modelData.active
+                            onClicked: { AudioState.setProfile(modelData); AudioState.menu = "" }
                         }
                     }
 

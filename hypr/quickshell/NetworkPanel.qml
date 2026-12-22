@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
@@ -11,6 +12,13 @@ Scope {
     IpcHandler {
         target: "network"
         function toggle(): void { Net.panelOpen = !Net.panelOpen }
+    }
+
+    // clicking anywhere else closes the panel
+    HyprlandFocusGrab {
+        windows: [win]
+        active: Net.panelOpen
+        onCleared: Net.panelOpen = false
     }
 
     PanelWindow {

@@ -73,6 +73,7 @@ Variants {
             color: Theme.bright
             font.family: Theme.barFont
             font.pixelSize: Theme.fontSize
+            MouseArea { anchors.fill: parent; onClicked: CalendarState.open = !CalendarState.open }
         }
 
         // left: workspaces (at least 5, more when you use them)
@@ -140,6 +141,21 @@ Variants {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: Notifs.centreOpen = !Notifs.centreOpen
+                }
+            }
+
+            // running tasks (hypr-progress): count and overall percent, green or red for a moment when one ends
+            Stat {
+                visible: ProgressState.tasks.length > 0
+                text: "" + (ProgressState.activeCount > 0
+                    ? " " + ProgressState.activeCount + (ProgressState.overallPct >= 0 ? "  " + Math.floor(ProgressState.overallPct) + "%" : "")
+                    : "")
+                color: ProgressState.flash === "failed" ? "#bf616a" : ProgressState.flash === "done" ? "#a3be8c"
+                     : ProgressState.panelOpen || ProgressState.activeCount > 0 ? Theme.bright : Theme.dim
+                font.pixelSize: 18
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: ProgressState.panelOpen = !ProgressState.panelOpen
                 }
             }
 

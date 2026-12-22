@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
@@ -9,6 +10,13 @@ Scope {
     IpcHandler {
         target: "clip"
         function toggle(): void { ClipState.panelOpen = !ClipState.panelOpen }
+    }
+
+    // clicking anywhere else closes the panel
+    HyprlandFocusGrab {
+        windows: [win]
+        active: ClipState.panelOpen
+        onCleared: ClipState.panelOpen = false
     }
 
     PanelWindow {

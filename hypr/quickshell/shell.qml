@@ -14,6 +14,8 @@ ShellRoot {
     BluetoothPanel {}
     AudioPanel {}
     ClipPanel {}
+    ProgressPanel {}
+    CalendarPanel {}
     DesktopStats {}
     // loaded on its own: it needs QtMultimedia, and a missing module must not take the bar down
     Loader { source: "Lock.qml" }

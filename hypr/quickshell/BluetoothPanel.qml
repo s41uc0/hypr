@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
@@ -28,6 +29,13 @@ Scope {
         target: root.adapter
         // powering on while the panel is open starts a scan
         function onEnabledChanged() { if (BluetoothState.panelOpen) root.scan(true) }
+    }
+
+    // clicking anywhere else closes the panel
+    HyprlandFocusGrab {
+        windows: [win]
+        active: BluetoothState.panelOpen
+        onCleared: BluetoothState.panelOpen = false
     }
 
     PanelWindow {
