@@ -78,6 +78,8 @@ Item {
                     if (!list.length) return
                     list = list.slice().sort((a, b) => String(b.startdatetime || "").localeCompare(String(a.startdatetime || "")))
                     const t = list[0]
+                    // NPO's feed can freeze for an hour: a song that ended long ago is not the one on air
+                    if (Date.now() - Date.parse(t.enddatetime) > 15 * 60000) { root.artist = root.title = root.number = ""; return }
                     root.artist = root.pick(t, ["artist", "artistName"])
                     // the feed puts the list position in the title: "#1684: Nightporter (Albumversie)"
                     const title = root.pick(t, ["title", "name"])
