@@ -28,7 +28,7 @@ Scope {
         id: rec
         onDone: r => {
             root.result = r
-            if (r.found) { root.show(r); over.restart() }
+            if (r.found) { root.show(r); over.restart(); root.remember("manual", r.title, r.artist, r.cover || "", r.number) }
         }
     }
 
@@ -38,6 +38,37 @@ Scope {
         result = null
         rec.listen()
     }
+    // ---- history: every song the applet came across, newest first (state dir, song-history.json) -------------
+    property string filter: ""    // "" (all), "auto" or "manual"
+    readonly property var listed: filter === "" ? past.songs : past.songs.filter(e => e.how === filter)
+    function remember(how, title, artist, cover, number) {
+        // the same song found again shortly after is one entry
+        const last = past.songs.find(e => e.how === how)
+        if (last && last.title === title && last.artist === artist && Date.now() - last.time < 600000) return
+        past.songs = [{ time: Date.now(), how: how, title: title, artist: artist, cover: cover, number: number || "" }]
+            .concat(past.songs).slice(0, 500)
+    }
+    function when(t) {
+        const d = new Date(t)
+        return Qt.formatDateTime(d, d.toDateString() === new Date().toDateString() ? "HH:mm" : "d MMM HH:mm")
+    }
+    FileView {
+        path: Quickshell.statePath("song-history.json")
+        blockLoading: true
+        printErrors: false
+        onAdapterUpdated: writeAdapter()
+        JsonAdapter {
+            id: past
+            property var songs: []
+        }
+    }
+    // a program's own info can arrive in pieces (title before artist): noted once it has settled
+    Timer {
+        id: settled
+        interval: 5000
+        onTriggered: if (root.own) root.remember("auto", root.own.trackTitle, root.own.trackArtist, String(root.own.trackArtUrl), "")
+    }
+
     function put(title, artist, cover) {
         SongState.title = title
         SongState.artist = artist
@@ -91,6 +122,7 @@ Scope {
     readonly property string ownSong: own ? own.trackTitle + "\n" + own.trackArtist + "\n" + own.trackArtUrl : ""
     onOwnSongChanged: {
         if (!saved.auto) return
+        settled.restart()
         if (ownSong === "") put("", "", "")
         else put(own.trackTitle, own.trackArtist, String(own.trackArtUrl))
     }
@@ -106,6 +138,7 @@ Scope {
             if (!root.watching) return
             if (r.found || r.error) root.result = r
             root.show(r)
+            if (r.found) root.remember("auto", r.title, r.artist, r.cover || "", r.number)
             if (!r.found && root.retries++ < 2) retry.restart()    // talk or an intro: try again shortly
         }
     }
@@ -227,6 +260,69 @@ Scope {
                         text: (chosen ? "●  " : "○  ") + modelData[1]
                         color: chosen ? Theme.bright : Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
                         MouseArea { anchors.fill: parent; onClicked: saved.channel = modelData[0] }
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.dim; opacity: 0.4 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Text {
+                        Layout.fillWidth: true
+                        text: "history"
+                        color: Theme.bright; font.bold: true; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
+                    }
+                    Repeater {
+                        model: [["", "all"], ["auto", "automatic"], ["manual", "manual"]]
+                        delegate: Text {
+                            required property var modelData
+                            text: modelData[1]
+                            color: root.filter === modelData[0] ? Theme.bright : Theme.dim
+                            font.underline: root.filter === modelData[0]
+                            font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
+                            MouseArea { anchors.fill: parent; onClicked: root.filter = modelData[0] }
+                        }
+                    }
+                }
+                Text {
+                    visible: root.listed.length === 0
+                    text: "nothing yet"
+                    color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    implicitHeight: Math.min(contentHeight, 260)
+                    visible: root.listed.length > 0
+                    clip: true
+                    spacing: 6
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: root.listed
+                    delegate: RowLayout {
+                        required property var modelData
+                        width: ListView.view.width
+                        spacing: 8
+                        Item {
+                            implicitWidth: 28; implicitHeight: 28
+                            Text { anchors.centerIn: parent; text: "♪"; visible: art.status !== Image.Ready; color: Theme.dim; font.pixelSize: 16 }
+                            Image { id: art; anchors.fill: parent; source: modelData.cover; sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectCrop }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Text {
+                                Layout.fillWidth: true; elide: Text.ElideRight
+                                text: modelData.title
+                                color: Theme.bright; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
+                            }
+                            Text {
+                                Layout.fillWidth: true; elide: Text.ElideRight
+                                text: modelData.artist + (modelData.number ? "  ·  #" + modelData.number : "")
+                                color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 2
+                            }
+                        }
+                        Text {
+                            text: root.when(modelData.time) + (modelData.how === "auto" ? "  auto" : "")
+                            color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 3
+                        }
                     }
                 }
             }
