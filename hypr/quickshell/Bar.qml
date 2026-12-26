@@ -225,7 +225,7 @@ Variants {
                             }
                             Rectangle {
                                 anchors.centerIn: parent
-                                width: 5; height: 5; radius: 2.5; color: Theme.bright
+                                width: 6; height: 6; radius: 3; color: Theme.bright
                                 SequentialAnimation on opacity {
                                     running: ring.visible; loops: Animation.Infinite
                                     NumberAnimation { from: 0.25; to: 1; duration: 650; easing.type: Easing.InOutSine }
