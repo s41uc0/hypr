@@ -28,11 +28,12 @@ Scope {
     // the bar shows a recognised song until it should be over
     function show(r) {
         if (!r.found) return
-        SongState.now = r.title + " – " + r.artist
+        SongState.title = r.title
+        SongState.artist = r.artist
         over.interval = 1000 * (r.duration ? r.left + 15 : 180)
         over.restart()
     }
-    Timer { id: over; onTriggered: SongState.now = "" }
+    Timer { id: over; onTriggered: SongState.title = "" }
 
     FileView {
         id: file
@@ -55,7 +56,7 @@ Scope {
             // silence or talk keeps the last song on screen
             if (r.found || r.error) root.result = r
             root.show(r)
-            if (r.silent) SongState.now = ""    // the channel stopped playing
+            if (r.silent) SongState.title = ""    // the channel stopped playing
             again.interval = 1000 * (r.found ? Math.max(20, Math.min(150, r.duration ? r.left + 8 : 60)) : 30)
             again.restart()
         }

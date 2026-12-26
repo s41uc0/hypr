@@ -329,14 +329,37 @@ Variants {
                 }
             }
 
-            // the song recogniser; lit while it is open or listening on its own
-            Stat {
-                text: SongState.now !== "" ? "♪  " + SongState.now : "♪"
-                elide: Text.ElideRight
-                Layout.maximumWidth: 300
-                color: SongState.now !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim
-                font.pixelSize: 18
-                opacity: 0.8
+            // the song recogniser; lit while it is open or listening on its own, with the song over its artist
+            Item {
+                Layout.leftMargin: 12
+                implicitWidth: songRow.width + 8
+                Layout.fillHeight: true
+                Row {
+                    id: songRow
+                    spacing: 6
+                    anchors.centerIn: parent
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "♪"
+                        color: SongState.title !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim
+                        font.family: Theme.barFont; font.pixelSize: 18
+                        opacity: 0.8
+                    }
+                    Column {
+                        visible: SongState.title !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text {
+                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
+                            text: SongState.title
+                            color: Theme.bright; font.family: Theme.barFont; font.pixelSize: 11; font.bold: true
+                        }
+                        Text {
+                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
+                            text: SongState.artist
+                            color: Theme.text; font.family: Theme.barFont; font.pixelSize: 9
+                        }
+                    }
+                }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: { BarAnchor.set("song", mapToItem(null, width / 2, 0).x); SongState.open = !SongState.open }

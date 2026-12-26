@@ -5,5 +5,6 @@ import QtQuick
 QtObject {
     property bool open: false
     property bool auto: false    // automatic listening is on
-    property string now: ""      // "title – artist" of the song recognised as playing, shown in the bar
+    property string title: ""    // the song recognised as playing, shown in the bar ("" when there is none)
+    property string artist: ""
 }
