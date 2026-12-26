@@ -329,6 +329,18 @@ Variants {
                 }
             }
 
+            // the song recogniser; lit while it is open or listening on its own
+            Stat {
+                text: "♪"
+                color: SongState.open || SongState.auto ? Theme.bright : Theme.dim
+                font.pixelSize: 18
+                opacity: 0.8
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: { BarAnchor.set("song", mapToItem(null, width / 2, 0).x); SongState.open = !SongState.open }
+                }
+            }
+
             Item {
                 Layout.leftMargin: 12
                 readonly property bool muted: !bar.sink || !bar.sink.audio || bar.sink.audio.muted

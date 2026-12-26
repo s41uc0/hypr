@@ -5,13 +5,12 @@ import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
 
-// The song recogniser as a small applet of its own, not in the bar:
+// The song recogniser as a small applet of its own: the note in the bar, or
 // `qs ipc call song toggle` (or `song listen speakers|mic` to start right away, `song auto true|false`).
 // It listens only when asked. With "automatic" on it also listens by itself, but to the one chosen
 // channel and nothing else (kept in the state dir, song.json).
 Scope {
     id: root
-    property bool open: false
     property var result: null
 
     // the mixer's channels: System output and its outputs, under the names they have there
@@ -21,6 +20,8 @@ Scope {
     readonly property string channel: saved.channel !== "" ? saved.channel
         : (channels.find(c => c[1].toLowerCase() === "music") || [""])[0]
     onChannelChanged: restartAuto()
+
+    Binding { target: SongState; property: "auto"; value: saved.auto }
 
     SongRecognizer { id: rec; onDone: r => root.result = r }
 
@@ -56,22 +57,23 @@ Scope {
 
     IpcHandler {
         target: "song"
-        function toggle(): void { root.open = !root.open }
-        function listen(source: string): void { root.open = true; root.listen(source) }
+        function toggle(): void { SongState.open = !SongState.open }
+        function listen(source: string): void { SongState.open = true; root.listen(source) }
         function auto(on: bool): void { root.setAuto(on) }
     }
 
     HyprlandFocusGrab {
         windows: [win]
-        active: root.open
-        onCleared: root.open = false
+        active: SongState.open
+        onCleared: SongState.open = false
     }
 
     PanelWindow {
         id: win
-        visible: root.open
-        anchors.top: true
-        margins.top: Theme.barHeight + 4
+        visible: SongState.open
+        // under the bar item; centred when it was not opened from there
+        anchors { top: true; left: BarAnchor.has("song") }
+        margins { top: Theme.barHeight + 4; left: BarAnchor.left("song", implicitWidth, win.screen ? win.screen.width : 1280) }
         implicitWidth: 320
         implicitHeight: col.implicitHeight + 24
         color: "transparent"
@@ -86,7 +88,7 @@ Scope {
             border.color: Theme.dim
             border.width: 1
             focus: true
-            Keys.onEscapePressed: root.open = false
+            Keys.onEscapePressed: SongState.open = false
 
             ColumnLayout {
                 id: col
