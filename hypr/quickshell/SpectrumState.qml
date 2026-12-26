@@ -17,7 +17,7 @@ import QtQuick
 Scope {
     id: root
 
-    readonly property bool wanted: BarColors.dynamicBar && Mpris.players.values.some(p => p.isPlaying)
+    readonly property bool wanted: BarColors.dynamicBar && (Top2000State.playing || Mpris.players.values.some(p => p.isPlaying))   // the Top 2000 player (mpv) has no MPRIS
     property bool on: false        // BarBackground opens its dark ellipse while this is true
     property bool ready: false
 

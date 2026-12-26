@@ -24,8 +24,8 @@ Scope {
     PanelWindow {
         id: win
         visible: Net.panelOpen
-        anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 4; right: 6 }
+        anchors { top: true; left: BarAnchor.has("net"); right: !BarAnchor.has("net") }
+        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("net", implicitWidth, win.screen ? win.screen.width : 1280) }
         implicitWidth: 1080
         implicitHeight: 380
         color: "transparent"

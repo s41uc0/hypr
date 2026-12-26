@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# SUPER+A: ask for a change, then work on it with Claude in a tiled terminal.
-#   hypr-ai ["what to change"]   ask (quickshell prompt, else fuzzel), then open the tile
-#   hypr-ai --run "what to change"   the work itself, inside the tile
-# Every change is validated and reloaded by hypr-apply and rolled back when it fails (the
-# error goes back to Claude). Follow-ups typed while one runs are queued (Up edits pending ones or
-# recalls old ones); after the first change the tile closes unless one is queued within
-# HYPR_AI_WAIT seconds, and once you have continued it stays open (Ctrl-D closes).
+# SUPER+A: ask for a change, then Claude Code opens in a tiled terminal with that prompt.
+#   hypr-ai ["what to change"]   ask (quickshell prompt, else fuzzel), then open the terminal
+#   hypr-ai --run "what to change"   inside the terminal: becomes `claude` itself (no wrapper on top)
+#   hypr-ai --hook prompt|stop   called by Claude Code hooks (set for this session only)
+# Every turn is checked when it ends: hypr-apply validates and reloads, and a config that fails is rolled back.
+# The session stays open until you close it (Ctrl-D, or exit the terminal).
 set -u
-# the queue prompt needs readline (bind, set -o emacs); a bash built without it (nix's default
-# script shell) starts the first bash on PATH instead, once
-if [ -z "$(type -t bind)" ] && [ -z "${HYPR_AI_REEXEC:-}" ]; then HYPR_AI_REEXEC=1 exec bash "$0" "$@"; fi
-unset HYPR_AI_REEXEC   # the tile starts this script anew and must get its own re-exec
 DIR="${HYPR_DIR:-$HOME/.config/hypr}"
 CONF="$DIR/hyprland.lua"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai"
@@ -19,13 +14,40 @@ LOG="$STATE/hypr-ai.log"
 HYPR_AI_PROMPT="hypr> "
 HYPR_AI_MODEL="${HYPR_AI_MODEL:-sonnet}"
 HYPR_AI_FUZZEL_ARGS="--width 70 --lines 0"
-HYPR_AI_WAIT=10           # seconds to start a follow-up after the first change, else the tile closes
 # settings the user (or claude) can change without touching this script
 # shellcheck source=/dev/null
 [ -f "$DIR/hypr-ai.conf" ] && . "$DIR/hypr-ai.conf"
 MODEL="$HYPR_AI_MODEL"
-export KITTY_CONFIG_DIRECTORY="$DIR/kitty"
-# the tile opens in the user's terminal ($TERMINAL, set in hyprland.lua, the one SUPER+Return
+SELF="$(readlink -f "$0")"
+mkdir -p "$STATE"
+
+# ---- hooks (run by Claude Code inside the session) ------------------------------------------------------------
+if [ "${1:-}" = "--hook" ]; then
+  case "${2:-}" in
+  prompt)   # a prompt was sent: snapshot for rollback and log it
+    payload=$(cat)
+    [ -f "$GOOD" ] || cp "$CONF" "$GOOD"
+    cp "$CONF" "$GOOD.pre"
+    printf '[%s] %s\n' "$(date -Is)" "$(printf '%s' "$payload" | jq -r '.prompt // ""')" >> "$LOG"
+    ;;
+  stop)     # the turn ended: the live config must validate
+    payload=$(cat)
+    result=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // ""' \
+      "$(printf '%s' "$payload" | jq -r '.transcript_path // empty')" 2>/dev/null) || result=""
+    printf '%s\n\n' "$result" >> "$LOG"
+    if ! hypr-apply >/dev/null 2>&1; then
+      cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
+      notify-send -u critical "Hypr AI failed, rolled back" "$(printf '%s' "$result" | tail -n 3)"
+      jq -n '{systemMessage: "Failed: rolled back to the previous config."}'
+    else
+      notify-send "Hypr AI" "$result"
+    fi
+    ;;
+  esac
+  exit 0
+fi
+
+# the session opens in the user's terminal ($TERMINAL, set in hyprland.lua, the one SUPER+Return
 # starts); HYPR_AI_TERM overrides it with a full command line
 term="${TERMINAL:-kitty}"
 case "$(basename "$term")" in
@@ -34,9 +56,8 @@ foot) default_term="$term --app-id=dev.hypr.ai --title=hypr-ai" ;;
 *) default_term="$term --class=dev.hypr.ai --title=hypr-ai -e" ;;                 # ghostty, alacritty, ...
 esac
 TERM_CMD="${HYPR_AI_TERM:-$default_term}"
-mkdir -p "$STATE"
 
-# step 1: ask, then reopen ourselves in a tile
+# step 1: ask, then reopen ourselves in the terminal
 if [ "${1:-}" != "--run" ]; then
   prompt="${1:-}"
   if [ -z "$prompt" ]; then
@@ -47,16 +68,13 @@ if [ "${1:-}" != "--run" ]; then
   fi
   [ -z "$prompt" ] && exit 0
   # shellcheck disable=SC2086
-  exec $TERM_CMD "$0" --run "$prompt"
+  exec $TERM_CMD "$SELF" --run "$prompt"
 fi
 
-# step 2 (in the tile): the session
+# step 2 (in the terminal): this process becomes Claude Code
 text="$2"
-sid=$(cat /proc/sys/kernel/random/uuid)
 cd "$DIR" || exit 1
 [ -f "$GOOD" ] || cp "$CONF" "$GOOD"
-
-bold=$'\e[1m'; dim=$'\e[2m'; off=$'\e[0m'
 
 HSHARE="$(dirname "$(dirname "$(readlink -f "$(command -v Hyprland)")")")/share/hypr"
 QSQML="$(dirname "$(dirname "$(readlink -f "$(command -v qs)")")")/lib/qt-6/qml/Quickshell"
@@ -67,139 +85,17 @@ Autostart entries (hl.on(\"hyprland.start\")) only run at login: after adding or
 Anything slow you run yourself (a build, a download) can be shown in the bar: hypr-progress run --title T -- CMD . \
 Finish with ONE short sentence describing what changed."
 
-raw="$STATE/last-run.jsonl"
+# the hooks are part of this session only (not the user's settings)
+settings=$(jq -nc --arg self "$SELF" '{
+  sandbox: {enabled: false},
+  hooks: {
+    UserPromptSubmit: [{hooks: [{type: "command", command: ($self + " --hook prompt")}]}],
+    Stop: [{hooks: [{type: "command", command: ($self + " --hook stop")}]}]
+  }}')
 
-# one request to claude: turn "text" first|again
-turn() {
-  local session
-  if [ "$2" = first ]; then session=(--session-id "$sid"); else session=(--resume "$sid"); fi
-  cp "$CONF" "$GOOD.pre"   # snapshot for guaranteed rollback
-  printf '[%s] %s\n' "$(date -Is)" "$1" >> "$LOG"   # logged first: a run that dies still leaves a trace
-  printf '\n%s%s%s\n\n' "$bold" "$1" "$off"
-
-  HYPR_MSG="ai: $1" claude -p "$1" "${session[@]}" \
-    --model "$MODEL" --add-dir "$HSHARE" --add-dir "$QSQML" \
-    --append-system-prompt "$SYS" \
-    --permission-mode acceptEdits \
-    --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hypr-progress:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
-    --settings '{"sandbox":{"enabled":false}}' \
-    --max-turns 15 --output-format stream-json --verbose </dev/null 2>&1 |
-    tee "$raw" |
-    jq -r --unbuffered --arg dim "$dim" --arg off "$off" '
-      select(.type == "assistant") | .message.content[]?
-      | if .type == "text" then .text
-        elif .type == "tool_use" then
-          $dim + "▸ " + .name + " " + (.input.file_path // .input.command // .input.pattern // .input.url // "") + $off
-        else empty end' 2>/dev/null
-
-  local result
-  result=$(jq -rs '[.[] | select(.type == "result")] | last | .result // ""' "$raw" 2>/dev/null)
-  printf '%s\n\n' "$result" >> "$LOG"
-
-  # final safety net: whatever Claude did, the live config must validate
-  echo
-  if ! hypr-apply >/dev/null 2>&1; then
-    cp "$GOOD.pre" "$CONF"; hypr-apply >/dev/null 2>&1
-    notify-send -u critical "Hypr AI failed, rolled back" "$(printf '%s' "$result" | tail -n 3)"
-    printf '%sFailed: rolled back to the previous config.%s\n' "$bold" "$off"
-    return 1
-  fi
-  notify-send "Hypr AI" "$result"
-}
-
-# The prompt below stays open while turns run. Enter queues a follow-up; a dispatcher runs the
-# queue in order in the same session. Up/Down walk the pending (unsent) follow-ups first, then the
-# history of earlier ones: Enter on a recalled pending one replaces it (empty deletes it), on a
-# recalled old one queues it again. After the first change the tile closes unless something was
-# queued within HYPR_AI_WAIT seconds; once you have continued it stays open (Ctrl-D closes after
-# the running turn).
-set +e   # the nix wrapper sets errexit; here read, wait and ls fail on purpose
-main=$$
-RUN=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/hypr-ai.XXXXXX")
-Q="$RUN/q"; mkdir "$Q"
-HIST="$STATE/prompt-history"
-seq=0
-
-enqueue() { # text
-  seq=$((seq + 1)); local id; id=$(printf '%06d' "$seq")
-  printf '%s\n' "$1" > "$RUN/t.$id" && mv "$RUN/t.$id" "$Q/$id"
-}
-
-dispatch() {
-  local files text mode=first idle=0
-  while :; do
-    [ -e "$RUN/stop" ] && return
-    files=("$Q"/*)   # ids are zero-padded, so glob order is queue order
-    if [ -e "${files[0]}" ] && mv "${files[0]}" "$RUN/cur" 2>/dev/null; then
-      text=$(<"$RUN/cur")
-      turn "$text" "$mode"
-      mode=again; idle=0
-      files=("$Q"/*)
-      if [ ! -e "$RUN/continued" ] && [ ! -e "${files[0]}" ]; then
-        printf '\n%sDone. Queue a follow-up within %ss, or this closes.%s\n' "$dim" "$HYPR_AI_WAIT" "$off"
-      fi
-      continue
-    fi
-    if [ "$mode" = again ] && [ ! -e "$RUN/continued" ]; then
-      idle=$((idle + 1))
-      if [ "$idle" -ge $((HYPR_AI_WAIT * 10)) ]; then rm -rf "$RUN"; kill -9 "$main"; exit 0; fi
-    fi
-    sleep 0.1
-  done
-}
-
-# history: newest first, de-duplicated
-mapfile -t past < <(tac "$HIST" 2>/dev/null | awk '!s[$0]++' | head -n 200)
-pos=-1; ed_id=""; draft=""; cands_id=(); cands_txt=()
-
-hist_up() {
-  if [ "$pos" -lt 0 ]; then
-    cands_id=(); cands_txt=(); draft=$READLINE_LINE
-    local t
-    local files=("$Q"/*) i
-    for ((i = ${#files[@]} - 1; i >= 0; i--)); do
-      [ -e "${files[i]}" ] || continue
-      cands_id+=("${files[i]##*/}"); cands_txt+=("$(<"${files[i]}")")
-    done
-    for t in "${past[@]}"; do cands_id+=(""); cands_txt+=("$t"); done
-  fi
-  [ $((pos + 1)) -lt "${#cands_txt[@]}" ] || return 0
-  pos=$((pos + 1)); READLINE_LINE=${cands_txt[$pos]}; ed_id=${cands_id[$pos]}
-  READLINE_POINT=${#READLINE_LINE}
-}
-hist_down() {
-  [ "$pos" -ge 0 ] || return 0
-  pos=$((pos - 1))
-  if [ "$pos" -lt 0 ]; then READLINE_LINE=$draft; ed_id=""
-  else READLINE_LINE=${cands_txt[$pos]}; ed_id=${cands_id[$pos]}; fi
-  READLINE_POINT=${#READLINE_LINE}
-}
-set -o emacs   # line editing on, or bind does not work in a script
-bind -x '"\e[A": hist_up'; bind -x '"\eOA": hist_up'
-bind -x '"\e[B": hist_down'; bind -x '"\eOB": hist_down'
-
-enqueue "$text"
-dispatch &
-dpid=$!
-printf '%s(type a follow-up and press Enter to queue it; Up edits pending or recalls old ones)%s\n' "$dim" "$off"
-
-while IFS= read -rep "✦ " line; do
-  if [ -n "$ed_id" ] && [ -e "$Q/$ed_id" ]; then
-    if [ -n "$line" ]; then
-      printf '%s\n' "$line" > "$RUN/t.$ed_id" && mv "$RUN/t.$ed_id" "$Q/$ed_id"
-      printf '%supdated%s\n' "$dim" "$off"
-    else
-      rm -f "$Q/$ed_id"; printf '%sremoved%s\n' "$dim" "$off"
-    fi
-  elif [ -n "$line" ]; then
-    enqueue "$line"
-  fi
-  if [ -n "$line" ]; then
-    : > "$RUN/continued"
-    printf '%s\n' "$line" >> "$HIST"; past=("$line" "${past[@]}")
-  fi
-  pos=-1; ed_id=""
-done
-: > "$RUN/stop"
-wait "$dpid"
-rm -rf "$RUN"
+exec claude "$text" \
+  --model "$MODEL" --add-dir "$HSHARE" --add-dir "$QSQML" \
+  --append-system-prompt "$SYS" \
+  --permission-mode acceptEdits \
+  --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hypr-progress:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
+  --settings "$settings"

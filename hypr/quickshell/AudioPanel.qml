@@ -29,8 +29,8 @@ Scope {
     PanelWindow {
         id: win
         visible: AudioState.panelOpen
-        anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 4; right: 6 }
+        anchors { top: true; left: BarAnchor.has("audio"); right: !BarAnchor.has("audio") }
+        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("audio", implicitWidth, win.screen ? win.screen.width : 1280) }
         implicitWidth: 940
         implicitHeight: Math.min(760, col.implicitHeight + 28)
         color: "transparent"
@@ -538,7 +538,7 @@ Scope {
 
             Layout.fillWidth: true
             implicitHeight: body.implicitHeight + 24
-            visible: o !== null
+            visible: o !== null && oid === col.cur
             color: win.card
             border.color: system ? Theme.line : win.purple
             border.width: 1
@@ -592,6 +592,83 @@ Scope {
                         onClicked: AudioState.setOutput(card.oid, { ducking: !card.o.ducking })
                     }
                 }
+
+                // play this output anywhere on the network (Chromecast, AirPlay, DLNA); the programs in it go quiet here meanwhile
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    readonly property string src: card.system ? "" : "hypr_out_" + card.oid
+                    readonly property bool mine: CastState.casting && CastState.castSource === "audio:" + src
+                    Label {
+                        Layout.fillWidth: true
+                        text: parent.mine ? "playing on  " + CastState.castName : "plays on this computer"
+                        color: parent.mine ? win.green : Theme.dim
+                        elide: Text.ElideRight
+                    }
+                    // a cast is running to some device from another channel: one click moves it to this channel
+                    Btn {
+                        visible: !parent.mine && CastState.casting && CastState.mode === "audio" && CastState.castSource.startsWith("audio:")
+                        text: "cast here  →  " + CastState.castName
+                        lit: true
+                        onClicked: CastState.castHere(parent.src)
+                    }
+                    Btn {
+                        visible: parent.mine
+                        text: "stop"
+                        tone: win.red
+                        onClicked: CastState.stop()
+                    }
+                    Btn {
+                        text: "now playing  " + (CastState.metadata ? "on" : "off")
+                        lit: CastState.metadata
+                        onClicked: CastState.metadata = !CastState.metadata
+                    }
+                    Btn {
+                        text: "spectrogram  " + (CastState.spectro ? "on" : "off")
+                        lit: CastState.spectro
+                        onClicked: CastState.spectro = !CastState.spectro
+                    }
+                    Btn {
+                        text: "play on…  ▾"
+                        lit: AudioState.menu === card.oid + ":cast"
+                        onClicked: AudioState.menu = AudioState.menu === card.oid + ":cast" ? "" : card.oid + ":cast"
+                    }
+                }
+                ColumnLayout {
+                    visible: AudioState.menu === card.oid + ":cast"
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Label { visible: CastState.groups.length === 0; text: CastState.scanning ? "looking for devices…" : "no devices found"; color: Theme.dim; leftPadding: 8; topPadding: 4; bottomPadding: 4 }
+                    Repeater {
+                        model: AudioState.menu === card.oid + ":cast" ? CastState.groups : []
+                        delegate: Rectangle {
+                            id: devRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 30
+                            color: Theme.bgAlt
+                            RowLayout {
+                                anchors { fill: parent; leftMargin: 10; rightMargin: 6 }
+                                spacing: 6
+                                Label { text: devRow.modelData.name; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Repeater {
+                                    // AirPlay devices that are not paired yet are paired in the display panel's Cast tab
+                                    model: devRow.modelData.devs.filter(d => d.kind !== "airplay" || d.paired)
+                                    delegate: Btn {
+                                        required property var modelData
+                                        text: ({ chromecast: "Chromecast", airplay: "AirPlay", dlna: "DLNA" })[modelData.kind]
+                                        onClicked: {
+                                            CastState.mode = "audio"; CastState.source = card.system ? "" : "hypr_out_" + card.oid
+                                            CastState.start(modelData)
+                                            AudioState.menu = ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Label { visible: CastState.status !== "" && !CastState.casting; text: CastState.status; color: win.red; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: Theme.fontSize - 2 }
 
                 // click the icon: which device it plays on (system output), or its name, who uses it as a mic, remove
                 ColumnLayout {
@@ -755,6 +832,8 @@ Scope {
                     ColumnLayout {
                         id: col
                         property bool editDefault: false
+                        property string tab: "system"      // the output shown
+                        readonly property string cur: AudioState.outIds.includes(tab) ? tab : "system"
                         width: parent.width
                         spacing: 12
 
@@ -829,59 +908,52 @@ Scope {
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
 
+                        // one tab per output (the system output and your virtual ones)
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Repeater {
+                                model: AudioState.outIds
+                                delegate: Btn {
+                                    required property string modelData
+                                    readonly property var out: AudioState.outById(modelData)
+                                    text: (modelData === "system" ? "System" : (out ? out.name : "")) + (CastState.casting && CastState.castOid === (modelData === "system" ? "" : modelData) && CastState.castSource.startsWith("audio:") ? "  ▶" : "")
+                                    lit: col.cur === modelData
+                                    onClicked: { col.tab = modelData; AudioState.menu = "" }
+                                }
+                            }
+                            // add a virtual output: just a name
+                            Btn { visible: AudioState.menu !== "new"; text: "+  add output"; tone: Theme.dim; onClicked: AudioState.menu = "new" }
+                            Rectangle {
+                                visible: AudioState.menu === "new"
+                                implicitWidth: 170
+                                implicitHeight: 24
+                                color: Theme.bgAlt
+                                border.color: Theme.accent
+                                border.width: 1
+                                TextInput {
+                                    id: newName
+                                    anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    color: Theme.bright
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize
+                                    selectByMouse: true
+                                    clip: true
+                                    onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
+                                    onAccepted: { AudioState.addOutput(text); AudioState.menu = "" }
+                                    Keys.onEscapePressed: AudioState.menu = ""
+                                }
+                            }
+                            Btn { visible: AudioState.menu === "new"; text: "add"; lit: true; onClicked: { AudioState.addOutput(newName.text); AudioState.menu = "" } }
+                            Btn { visible: AudioState.menu === "new"; text: "cancel"; tone: Theme.dim; onClicked: AudioState.menu = "" }
+                        }
+
                         Repeater {
                             model: AudioState.outIds.length
                             delegate: Card {
                                 required property int index
                                 oid: AudioState.outIds[index]
-                            }
-                        }
-
-                        // add a virtual output: just a name
-                        Rectangle {
-                            id: addOut
-                            Layout.fillWidth: true
-                            implicitHeight: AudioState.menu === "new" ? 52 : 44
-                            color: "transparent"
-                            border.color: AudioState.menu === "new" || activeFocus ? (activeFocus ? Theme.bright : Theme.accent) : Theme.line
-                            border.width: 1
-                            activeFocusOnTab: true
-                            onActiveFocusChanged: if (activeFocus) win.reveal(addOut)
-                            Keys.onPressed: e => {
-                                if (win.activate(e)) { AudioState.menu = "new"; e.accepted = true }
-                                else win.nav(addOut, e)
-                            }
-                            Label {
-                                visible: AudioState.menu !== "new"
-                                anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 14 }
-                                text: "+   add virtual output"
-                                color: Theme.dim
-                            }
-                            MouseArea { anchors.fill: parent; enabled: AudioState.menu !== "new"; onClicked: AudioState.menu = "new" }
-                            RowLayout {
-                                visible: AudioState.menu === "new"
-                                anchors { fill: parent; leftMargin: 14; rightMargin: 14 }
-                                spacing: 8
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    implicitHeight: 28
-                                    color: Theme.bgAlt
-                                    TextInput {
-                                        id: newName
-                                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        color: Theme.bright
-                                        font.family: Theme.font
-                                        font.pixelSize: Theme.fontSize
-                                        selectByMouse: true
-                                        clip: true
-                                        onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
-                                        onAccepted: { AudioState.addOutput(text); AudioState.menu = "" }
-                                        Keys.onEscapePressed: AudioState.menu = ""
-                                    }
-                                }
-                                Btn { text: "cancel"; tone: Theme.dim; onClicked: AudioState.menu = "" }
-                                Btn { text: "add"; lit: true; onClicked: { AudioState.addOutput(newName.text); AudioState.menu = "" } }
                             }
                         }
                     }

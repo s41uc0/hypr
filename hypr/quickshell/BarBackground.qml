@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import QtQuick
 import QtQuick.Shapes
 
@@ -11,12 +12,29 @@ Item {
     id: root
     required property var output          // the ShellScreen this bar is on
 
-    readonly property bool dynamic: BarColors.dynamicBar
+    // DisplayLink screens (evdi, DVI-I-*) come and go while the dock negotiates, and Quickshell 0.3.2
+    // segfaults capturing a screen that is still being created: a screen is only captured once it
+    // has been there for a moment
+    property bool settled: false
+    Timer { running: true; interval: 4000; onTriggered: root.settled = true }
+
+    readonly property bool dynamic: BarColors.dynamicBar && settled && !DisplayState.releasing.includes(output.name)
     readonly property int stops: 128      // colours across the bar (10 px each: sharp edges between windows stay sharp)
+
+    // Something on the screen: the workspace this screen shows has windows. Then the bar joins the window
+    // below it (the colour strip and the darkening); on an empty workspace there is nothing to join, so the
+    // bar is only a translucent tint over the wallpaper.
+    readonly property var mon: Hyprland.monitorFor(output)
+    readonly property int wsId: mon && mon.activeWorkspace ? mon.activeWorkspace.id : -1
+    readonly property bool covered: ScreenContent.windowsOn(wsId) > 0
+    property real blend: covered ? 1 : 0
+    Behavior on blend { NumberAnimation { duration: 250 } }
 
     Rectangle {
         anchors.fill: parent
         color: Theme.bg
+        // solid when the bar is flat (dynamic bar off) or joins a window, translucent over an empty screen
+        opacity: root.dynamic ? 0.4 + 0.6 * root.blend : 1
     }
 
     // the whole output, only here to be cropped (it is stretched to the screen's logical size)
@@ -38,7 +56,8 @@ Item {
     ShaderEffectSource {
         id: strip
         anchors.fill: parent
-        visible: root.dynamic && shot.hasContent
+        visible: root.dynamic && shot.hasContent && root.blend > 0
+        opacity: root.blend
         sourceItem: shot
         hideSource: true
         sourceRect: Qt.rect(0, Theme.barHeight, shot.width, 4)
@@ -57,7 +76,8 @@ Item {
         id: dark
         anchors.fill: parent
         clip: true
-        visible: root.dynamic && shot.hasContent
+        visible: root.dynamic && shot.hasContent && root.blend > 0
+        opacity: root.blend
 
         // a small dot under the clock; while sound plays (hypr-spectro is showing its picture) it
         // opens up over the whole bar, which the spectrogram then comes out of

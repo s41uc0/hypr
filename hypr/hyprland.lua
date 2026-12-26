@@ -9,8 +9,8 @@ local alt        = "ALT"
 -- the terminal: SUPER+Return and the SUPER+A tile (exported below as TERMINAL)
 local terminal   = "kitty"
 local menu       = "hyprlauncher"
--- Quickshell lock screen (Lock.qml); plain hyprlock if the shell is down
-local lock       = "qs -p $HOME/.config/hypr/quickshell ipc call lock lock || hyprlock"
+-- Quickshell lock screen (quickshell-lock/, its own process, so the main shell cannot unlock it); plain hyprlock if it is down
+local lock       = "qs -p $HOME/.config/hypr/quickshell-lock ipc call lock lock || hyprlock"
 local screenshot = 'grim -g "$(slurp)" - | wl-copy -t image/png'
 
 hl.env("HYPRCURSOR_SIZE", "18")
@@ -23,6 +23,12 @@ hl.env("SSH_AUTH_SOCK", os.getenv("HOME") .. "/.bitwarden-ssh-agent.sock") -- Bi
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
+-- xwayland apps render at 1x and the app scales itself, instead of being upscaled blurry (onlyoffice: omni)
+hl.config({ xwayland = { force_zero_scaling = true } })
+
+-- xwayland apps render at 1x and the app scales itself, instead of being upscaled blurry (onlyoffice: omni)
+hl.config({ xwayland = { force_zero_scaling = true } })
+
 ---------------------------------------------------------------- autostart
 -- i3 exec_always -> run once at compositor start
 hl.on("hyprland.start", function()
@@ -32,6 +38,8 @@ hl.on("hyprland.start", function()
     -- bar, notifications, the SUPER+A prompt and the keybind help: hypr/quickshell/
     -- (waybar/ is the old bar, kept as a fallback: waybar -c ~/.config/hypr/waybar/config.jsonc)
     hl.exec_cmd("qs -p $HOME/.config/hypr/quickshell")
+    -- the lock screen, a separate Quickshell process (hypr-apply restarts only the one above)
+    hl.exec_cmd("qs -p $HOME/.config/hypr/quickshell-lock")
     -- Vicinae (Raycast-style launcher) keeps a server running; SUPER+Space toggles its window
     hl.exec_cmd("vicinae server")
     -- Caps Lock LED on while Vicinae is open
@@ -82,6 +90,9 @@ hl.window_rule({ name = "kitty-no-fullscreen", match = { class = "^kitty$" }, su
 -- the SUPER+A tile is a kitty too (class dev.hypr.ai) and asks for fullscreen the same way
 hl.window_rule({ name = "hypr-ai-tile-no-fullscreen", match = { class = "^dev\\.hypr\\.ai$" }, suppress_event = "fullscreen maximize", fullscreen_state = "0 0" })
 
+-- the Top 2000 visual radio (mpv, started from the bar panel): a small floating window top right, on every workspace
+hl.window_rule({ name = "top2000-video", match = { class = "^top2000-video$" }, float = true, pin = true, size = "640 360", move = "100%-646 34" })
+
 -- default workspaces: spotify on 10 (key 0), discord on 9, bitwarden on 8
 hl.window_rule({ name = "spotify-ws",   match = { class = "^[Ss]potify$" },     workspace = "10 silent" })
 hl.window_rule({ name = "discord-ws",   match = { class = "^[Dd]iscord$" },     workspace = "9 silent" })
@@ -118,14 +129,17 @@ bind(mod .. " + space",             hl.dsp.exec_cmd("vicinae toggle"), "Vicinae 
 bind("Menu",                        hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher on Caps Lock")
 bind(mod .. " + SHIFT + N",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call network toggle"), "network panel (wifi, mullvad, tailscale)")
 bind(mod .. " + M",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call audio toggle"), "audio panel (devices, mixer, priorities, pipes)")
-bind(mod .. " + P",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call progress toggle"), "task progress (builds, downloads)")
+bind(mod .. " + D",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call display toggle"), "displays (only with several screens attached)")
+bind(mod .. " + C",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call cast toggle"), "cast audio, a screen or a virtual screen to Chromecast / AirPlay / DLNA devices")
+bind(mod .. " + P",                    hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call progress toggle"), "task progress (builds, downloads)")
 bind(mod .. " + SHIFT + B",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call bar toggle"), "dynamic bar colours on/off")
 bind(mod .. " + L",                 hl.dsp.exec_cmd(lock),     "lock screen")
 bind("switch:on:Lid Switch",        hl.dsp.exec_cmd(lock),     "lock screen when the lid closes", { locked = true })
 bind("Print",                      hl.dsp.exec_cmd(screenshot), "screenshot a region to the clipboard")
 
--- AI config prompt: describe a change, Claude applies it (see hypr-ai)
-bind(mod .. " + A", hl.dsp.exec_cmd("hypr-ai"), "ask Claude to change this config (opens a tiled session)")
+-- AI config prompt: describe a change, Claude applies it (see hypr-ai). The checkout's script is used when there
+-- is one: the installed hypr-ai is only as new as the last rebuild.
+bind(mod .. " + A", hl.dsp.exec_cmd([[sh -c 'p="$HOME/.config/hypr/../scripts/hypr-ai"; if [ -x "$p" ]; then exec "$p"; fi; exec hypr-ai']]), "ask Claude to change this config (opens a tiled session)")
 bind(mod .. " + N", hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call notifications toggle"), "notification centre")
 
 -- keybind help: rare chord on purpose, so it never collides with an app
@@ -167,10 +181,130 @@ bind(mod .. " + SHIFT + minus", hl.dsp.window.move({ workspace = "special:scratc
 bind(mod .. " + minus",         hl.dsp.workspace.toggle_special("scratch"),            "show/hide scratchpad")
 
 ---------------------------------------------------------------- workspaces
+-- Workspace k belongs to screen k, always: 1 on the primary screen, 2 on the next one to the right,
+-- 3 on the one after, and so on. The display panel sets screen_order: the names of the screens in
+-- use, the primary first, then the rest left to right (until it has, all screens by position), and
+-- ws_override: workspaces forced onto another screen with CTRL+SUPER+<n> (workspace number -> screen
+-- name). A workspace beyond the number of screens that is not forced anywhere belongs to no screen:
+-- its key opens it on the focused screen when it is empty, and goes to the screen it is on when it
+-- has windows.
+screen_order = nil
+ws_override = {}
+
+local function screens_in_order()
+    local present, list = {}, {}
+    for _, m in ipairs(hl.get_monitors()) do present[m.name] = m end
+    for _, name in ipairs(screen_order or {}) do
+        if present[name] then
+            list[#list + 1] = present[name]
+            present[name] = nil
+        end
+    end
+    if not screen_order then
+        local rest = {}
+        for _, m in pairs(present) do rest[#rest + 1] = m end
+        table.sort(rest, function(a, b) return a.x < b.x end)
+        for _, m in ipairs(rest) do list[#list + 1] = m end
+    end
+    return list
+end
+
+-- workspace number -> name of the screen it belongs to
+local function assignments(list)
+    local map, present = {}, {}
+    for k, m in ipairs(list) do
+        map[k] = m.name
+        present[m.name] = true
+    end
+    for k, name in pairs(ws_override) do
+        if present[name] then map[tonumber(k)] = name end
+    end
+    return map
+end
+
+-- tie each workspace to its screen inside hyprland, so no other way of getting there (the bar,
+-- gestures, SUPER+ALT+arrows) puts it somewhere else. One that loses its screen is released: a
+-- rule for a screen that does not exist is ignored.
+local pinned = {}
+local function pin_workspaces(map)
+    for k, name in pairs(map) do
+        hl.workspace_rule({ workspace = tostring(k), monitor = name, persistent = true, default_name = ws_names[k] })
+    end
+    for k in pairs(pinned) do
+        if not map[k] then
+            hl.workspace_rule({ workspace = tostring(k), monitor = "unset", persistent = false, default_name = ws_names[k] })
+        end
+    end
+    pinned = {}
+    for k in pairs(map) do pinned[k] = true end
+end
+
+-- workspace k onto screen `name` and shown there. It is moved, not swapped (that is what focusing on the
+-- current monitor does): the workspace the screen showed before stays on it, hidden, instead of
+-- landing on the screen k came from, which could be somewhere a workspace is pinned.
+function bring_workspace(k, name)
+    local w = hl.get_workspace(k)
+    if w and w.monitor and w.monitor.name ~= name then
+        hl.dispatch(hl.dsp.workspace.move({ id = k, monitor = name }))
+    end
+    hl.dispatch(hl.dsp.focus({ monitor = name }))
+    hl.dispatch(hl.dsp.focus({ workspace = k }))
+end
+
+function goto_workspace(i)
+    local map = assignments(screens_in_order())
+    if map[i] then
+        hl.dispatch(hl.dsp.focus({ workspace = i }))   -- goes to its own screen
+        return
+    end
+    local w = hl.get_workspace(i)
+    if w and w.windows and w.windows > 0 then
+        hl.dispatch(hl.dsp.focus({ workspace = i }))   -- has windows: stays on the screen it is on
+        return
+    end
+    local here = hl.get_active_monitor()
+    if here then bring_workspace(i, here.name) end   -- empty: here
+end
+
+-- Puts every assigned workspace on its screen: pins them, and brings the ones that are somewhere
+-- else. What each screen shows is left alone, so a reload or another screen going on or off does
+-- not switch you away from what you were looking at; `fresh` (a screen was plugged in) also shows
+-- workspace k on screen k. Runs when the screens in use change (the display panel tells), after a
+-- reload, and when a screen is plugged in.
+function arrange_workspaces(fresh)
+    local list = screens_in_order()
+    local map = assignments(list)
+    pin_workspaces(map)
+    local shown = {}
+    for _, m in ipairs(list) do
+        shown[m.name] = m.active_workspace and m.active_workspace.id
+    end
+    local back = hl.get_active_monitor()
+    local back_name = back and back.name
+    local keys = {}
+    for k in pairs(map) do keys[#keys + 1] = k end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+        local name = map[k]
+        local w = hl.get_workspace(k)
+        local misplaced = w and w.monitor and w.monitor.name ~= name
+        local default = list[k] and list[k].name == name
+        if misplaced or (fresh and default and shown[name] ~= k) then
+            bring_workspace(k, name)
+        end
+    end
+    if back_name then hl.dispatch(hl.dsp.focus({ monitor = back_name })) end
+end
+-- a dock's screens come one after the other: wait until they have a position
+hl.on("monitor.added", function()
+    hl.timer(function() arrange_workspaces(true) end, { timeout = 1500, type = "oneshot" })
+end)
+
 for i = 1, 10 do
     local key = i % 10
-    bind(mod .. " + " .. key,         hl.dsp.focus({ workspace = i }),       i == 1 and "go to workspace 1..0" or ".")
+    bind(mod .. " + " .. key,         function() goto_workspace(i) end,      i == 1 and "go to workspace 1..0 (on this screen, or focus the screen that has it)" or ".")
     bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }), i == 1 and "move window to workspace 1..0" or ".")
+    bind(mod .. " + CTRL + " .. key,  hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call display assign " .. i), i == 1 and "force workspace 1..0 onto this screen (and keep it there)" or ".")
 end
 
 ---------------------------------------------------------------- WM control

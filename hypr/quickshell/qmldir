@@ -5,6 +5,7 @@ singleton SpectrumState SpectrumState.qml
 BarBackground BarBackground.qml
 BarBackdrop BarBackdrop.qml
 Stat Stat.qml
+MonoIcon MonoIcon.qml
 StatIcon StatIcon.qml
 Notifications Notifications.qml
 singleton Notifs Notifs.qml
@@ -23,5 +24,14 @@ singleton ClipState ClipState.qml
 ClipPanel ClipPanel.qml
 singleton CalendarState CalendarState.qml
 CalendarPanel CalendarPanel.qml
+singleton DisplayState DisplayState.qml
+singleton ScreenContent ScreenContent.qml
+DisplayPanel DisplayPanel.qml
+singleton Top2000State Top2000State.qml
+Top2000Panel Top2000Panel.qml
 singleton ProgressState ProgressState.qml
 ProgressPanel ProgressPanel.qml
+singleton CastState CastState.qml
+CastPanel CastPanel.qml
+singleton BarAnchor BarAnchor.qml
+CastSection CastSection.qml

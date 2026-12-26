@@ -75,10 +75,30 @@ Scope {
 
     // keeps the cache filled; it exits by itself when this shell goes away
     Process {
+        id: stream
         command: [Quickshell.shellDir + "/lock-stream.sh"]
         running: true
         stderr: SplitParser { onRead: data => console.warn("lock-stream:", data) }
-        onExited: (code, status) => console.warn("lock-stream exited", code, status)
+        onExited: (code, status) => { console.warn("lock-stream exited", code, status); restream.restart() }
+    }
+
+    // the downloader died: start it again, otherwise the film runs out of chunks and stops
+    Timer {
+        id: restream
+        interval: 30000
+        onTriggered: stream.running = true
+    }
+
+    // the film stands still while locked (stalled or broken chunk): look again
+    Timer {
+        interval: 15000
+        repeat: true
+        running: sessionLock.locked
+        property int seen: -1
+        onTriggered: {
+            if (root.pos === seen && !retry.running) root.wait()
+            seen = root.pos
+        }
     }
 
     FileView {

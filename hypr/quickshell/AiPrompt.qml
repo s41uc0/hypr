@@ -49,7 +49,8 @@ Scope {
                     clip: true
                     selectionColor: Theme.accent
                     onAccepted: {
-                        if (text !== "") Quickshell.execDetached(["hypr-ai", text])
+                        if (text !== "") // the script of the checkout this config comes from when there is one (the installed hypr-ai is only as new as the last rebuild)
+                            Quickshell.execDetached(["sh", "-c", 'p="$HOME/.config/hypr/../scripts/hypr-ai"; if [ -x "$p" ]; then exec "$p" "$1"; fi; exec hypr-ai "$1"', "sh", text])
                         root.open = false
                     }
                     Keys.onEscapePressed: root.open = false

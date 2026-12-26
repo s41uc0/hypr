@@ -10,7 +10,7 @@ rec {
 
   hypr-ai = pkgs.writeShellApplication {
     name = "hypr-ai";
-    runtimeInputs = with pkgs; [ bashInteractive hyprland quickshell hypr-apply fuzzel libnotify gawk jq coreutils claude-code ];   # bashInteractive: readline for the queue prompt
+    runtimeInputs = with pkgs; [ hyprland quickshell hypr-apply fuzzel libnotify gawk jq coreutils claude-code ];
     text = builtins.readFile ../scripts/hypr-ai;
   };
 
@@ -55,6 +55,57 @@ rec {
     '';
   };
 
+
+  # One-colour logos of applications (Simple Icons, CC0), installed as `<slug>-hyprmono` into the
+  # hicolor theme so the bar finds them by icon name (MonoIcon.qml), ahead of the theme's own
+  # symbolic icons; the odd suffix keeps them from clashing with other packages. A few desktop
+  # icon names differ from the slugs, those get an alias.
+  hypr-app-icons = pkgs.stdenvNoCC.mkDerivation {
+    name = "hypr-app-icons";
+    src = pkgs.fetchFromGitHub {
+      owner = "simple-icons";
+      repo = "simple-icons";
+      rev = "16.41.0";
+      hash = "sha256-wp4qMa26uW2MV4oO6FvwPNhvbZWh+LEzVD4B0PBGuqI=";
+    };
+    dontBuild = true;
+    installPhase = ''
+      dir=$out/share/icons/hicolor/symbolic/apps
+      mkdir -p $dir
+      for f in icons/*.svg; do
+        cp "$f" "$dir/$(basename "$f" .svg)-hyprmono.svg"
+      done
+      alias() { [ -e "$dir/$1-hyprmono.svg" ] && ln -s "$1-hyprmono.svg" "$dir/$2-hyprmono.svg" || true; }
+      alias googlechrome google-chrome
+      alias visualstudiocode code
+      alias visualstudiocode visual-studio-code
+      alias visualstudiocode vscode
+      alias discord vesktop
+      alias discord discord-canary
+      alias obsidian md.obsidian.Obsidian
+      alias telegram org.telegram.desktop
+      alias telegram telegram-desktop
+      alias firefox firefox-esr
+      alias torbrowser torbrowser-launcher
+      alias spotify spotify-client
+      alias spotify spotify-launcher
+      alias steam steam-native
+      alias signal signal-desktop
+      alias slack slack-desktop
+      alias zoom Zoom
+      alias thunderbird thunderbird-esr
+    '';
+  };
+
+  # Casting (the cast tab of the display panel and the mixer, hypr/quickshell/cast.py): Chromecast
+  # (pychromecast), AirPlay (pyatv) and the spectrogram analysis (numpy) in one python. Only on the PATH as
+  # hypr-cast-python, so it does not replace any python3 of yours. The rest cast.py calls is in hypr-session:
+  # wf-recorder (screen), pw-record (pipewire), ffmpeg, avahi-browse, ip, setpriv; the GPU encoder
+  # (VAAPI) needs the mesa video driver of your system (hardware.graphics), else it falls back to x264.
+  hypr-cast-python = pkgs.writeShellScriptBin "hypr-cast-python" ''
+    exec ${pkgs.python3.withPackages (ps: with ps; [ pychromecast pyatv numpy ])}/bin/python3 "$@"
+  '';
+
   hypr-caps-led = pkgs.writeShellApplication {
     name = "hypr-caps-led";
     runtimeInputs = with pkgs; [ socat coreutils ];
@@ -89,12 +140,13 @@ rec {
   # services: this only puts their command-line tools on the PATH.
   hypr-session = pkgs.buildEnv {
     name = "hypr-session";
-    paths = [ hypr-apply hypr-ai hypr-help hypr-progress hypr-spectro hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell vicinae ] ++ (with pkgs; [
+    paths = [ hypr-apply hypr-ai hypr-help hypr-progress hypr-spectro hypr-cast-python hypr-app-icons hypr-caps-led hypr-udev hypr-native-hosts hyprland quickshell vicinae ] ++ (with pkgs; [
       kitty fuzzel fzf hyprlauncher hyprlock swaybg waybar bitwarden-desktop
       grim slurp wl-clipboard brightnessctl libnotify dconf jq lm_sensors
       wireplumber pipewire networkmanager mullvad-vpn tailscale
       papirus-icon-theme coreutils gawk gnugrep gnused procps util-linux
-      yt-dlp ffmpeg # lock-stream.sh fetches the lock screen movie
+      yt-dlp ffmpeg # lock-stream.sh fetches the lock screen movie; ffmpeg also encodes the casts
+      wf-recorder avahi iproute2 curl xdg-utils # casting: screen capture, finding devices, routes; lastfm.sh
       networkmanagerapplet
     ]);
   };

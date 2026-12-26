@@ -23,8 +23,8 @@ Scope {
     PanelWindow {
         id: win
         visible: ProgressState.panelOpen
-        anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 4; right: 6 }
+        anchors { top: true; left: BarAnchor.has("progress"); right: !BarAnchor.has("progress") }
+        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("progress", implicitWidth, win.screen ? win.screen.width : 1280) }
         implicitWidth: 400
         implicitHeight: Math.min(520, 52 + Math.max(1, ProgressState.tasks.length) * 66)
         color: "transparent"

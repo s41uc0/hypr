@@ -41,8 +41,8 @@ Scope {
     PanelWindow {
         id: win
         visible: BluetoothState.panelOpen
-        anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 4; right: 6 }
+        anchors { top: true; left: BarAnchor.has("bt"); right: !BarAnchor.has("bt") }
+        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("bt", implicitWidth, win.screen ? win.screen.width : 1280) }
         implicitWidth: 340
         implicitHeight: 380
         color: "transparent"

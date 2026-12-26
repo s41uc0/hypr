@@ -22,8 +22,8 @@ Scope {
     PanelWindow {
         id: win
         visible: ClipState.panelOpen
-        anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 4; right: 6 }
+        anchors { top: true; left: BarAnchor.has("clip"); right: !BarAnchor.has("clip") }
+        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("clip", implicitWidth, win.screen ? win.screen.width : 1280) }
         implicitWidth: 380
         implicitHeight: 420
         color: "transparent"

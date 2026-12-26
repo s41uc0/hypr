@@ -6,3 +6,6 @@
 /.*
 !/.gitignore
 result
+__pycache__/
+screenshots/
+hypr/quickshell/.claude/

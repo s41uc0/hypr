@@ -13,6 +13,8 @@ Item {
     property bool charging: false
     property bool muted: false
 
+    opacity: 0.8
+
     implicitWidth: 16
     implicitHeight: 16
     width: 16

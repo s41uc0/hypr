@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>hypr cast</title>
+<!-- Custom Web Receiver for hypr cast. Host this file over HTTPS and register that URL as the "Receiver Application URL"
+     of a Custom Receiver in the Google Cast SDK Developer Console. The sender (quickshell/cast.py) starts this app and sends
+     {url, host}; the page then opens url, the player page served by the computer on the local network. -->
+<style>
+html,body{margin:0;height:100%;background:#10141a;color:#fff;font-family:sans-serif}
+#o{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#h{font-size:6vw;font-weight:700;letter-spacing:.02em}
+#s{margin-top:2vh;font-size:2.2vw;color:#8b95a5;animation:p 1.6s ease-in-out infinite}
+@keyframes p{50%{opacity:.35}}
+</style>
+<div id="o"><div id="h">Cast</div><div id="s">waiting for a sender...</div></div>
+<script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+<script>
+const NS = 'urn:x-cast:hypr.cast';
+const ctx = cast.framework.CastReceiverContext.getInstance();
+ctx.addCustomMessageListener(NS, e => {
+  const m = e.data || {};
+  if (m.host) document.getElementById('h').textContent = m.host;
+  if (m.url) {
+    document.getElementById('s').textContent = 'connecting...';
+    location.replace(m.url);   // the player page on the local network
+  }
+});
+ctx.start({ disableIdleTimeout: true, customNamespaces: { [NS]: cast.framework.system.MessageType.JSON } });
+</script>

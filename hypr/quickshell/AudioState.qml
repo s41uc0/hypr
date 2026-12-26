@@ -246,13 +246,71 @@ Scope {
             "-o", "node.passive=true node.autoconnect=false"]
     }
 
+    // Casting an output: the programs in it stop playing on the speakers while it is cast (they are hidden on the
+    // system output, like the "remove" of a channel there) and come back when the cast ends. See CastState.
+    property var castHidden: []         // keys of the system channels hidden for the cast
+    property var castMuted: []          // [{ oid, id }] channels in other outputs muted for the cast
+    function castMute(oid, on) {
+        if (on) {
+            const o = outById(oid)
+            if (!o || oid === "system") return
+            const keys = o.channels.filter(ch => ch.kind === "app").map(ch => ch.key)
+            const todo = cfg.system.channels.filter(ch => ch.kind === "app" && !ch.hidden && keys.includes(ch.key)).map(ch => ch.key)
+            // the same programs in other outputs, and this output used as a channel elsewhere: muted there too
+            const mute = []
+            for (const other of [cfg.system].concat(cfg.outputs)) {
+                if (other.id === oid) continue
+                for (const ch of other.channels) {
+                    if (ch.muted) continue
+                    if ((ch.kind === "app" && keys.includes(ch.key) && other.id !== "system") || (ch.kind === "out" && ch.key === oid)) mute.push({ oid: other.id, id: ch.id })
+                }
+            }
+            if (todo.length === 0 && mute.length === 0) return
+            castHidden = todo; castMuted = mute
+            mutate(c => {
+                for (const ch of c.system.channels) if (todo.includes(ch.key) && ch.kind === "app") ch.hidden = true
+                for (const m of mute) { const ch = pick(c, m.oid).channels.find(x => x.id === m.id); if (ch) ch.muted = true }
+            })
+        } else if (castHidden.length > 0 || castMuted.length > 0) {
+            const back = castHidden, unmute = castMuted
+            castHidden = []; castMuted = []
+            mutate(c => {
+                for (const ch of c.system.channels) if (back.includes(ch.key) && ch.kind === "app") ch.hidden = false
+                for (const m of unmute) { const o = pick(c, m.oid); const ch = o ? o.channels.find(x => x.id === m.id) : null; if (ch) ch.muted = false }
+            })
+        }
+    }
+
+    // Casting a screen: all sound is redirected to a silent "cast" output that is recorded and sent along, so it plays
+    // on the TV and no longer here. The default output is put back when the cast ends. See CastState.
+    property bool castRedirect: false
+    property var castPrevSink: null
+    Process {
+        running: root.castRedirect
+        command: ["setpriv", "--pdeathsig", "TERM", "pw-loopback", "-n", "hypr-cast",
+            "-i", "media.class=Audio/Sink node.name=hypr_cast node.description=\"Cast\"",
+            "-o", "node.passive=true node.autoconnect=false"]
+    }
+    Timer {
+        interval: 250; running: root.castRedirect; repeat: true
+        onTriggered: {
+            const n = root.byName["hypr_cast"]
+            if (n && root.defaultSink !== n) {
+                if (root.castPrevSink === null && root.defaultSink) root.castPrevSink = root.defaultSink
+                Pipewire.preferredDefaultAudioSink = n
+            }
+        }
+    }
+    onCastRedirectChanged: if (!castRedirect && castPrevSink !== null) { Pipewire.preferredDefaultAudioSink = castPrevSink; castPrevSink = null }
+
     // a node only shows its properties (and volume) once it is bound, so bind all of them
     PwObjectTracker { objects: (Pipewire.ready && Pipewire.nodes.values) || [] }
     Connections { target: Pipewire.nodes; function onValuesChanged() { root.refresh() } }
     Connections { target: Pipewire; function onReadyChanged() { root.refresh() } }
     Connections { target: Pipewire; function onDefaultAudioSinkChanged() { root.rebuild() } }
-    // node properties do not notify, so look again while the panel is open
-    Timer { interval: 1000; running: root.panelOpen; repeat: true; onTriggered: root.refresh() }
+    // node properties do not notify, so look again every second, also with the panel closed: a program that starts
+    // playing shows up before its properties are loaded, and ducking needs to know it (refresh does nothing when nothing changed)
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: root.refresh() }
     Component.onCompleted: refresh()
 
     // Card profiles with an output (Bluetooth headphones: high quality A2DP, headset HFP/mSBC...): only the
