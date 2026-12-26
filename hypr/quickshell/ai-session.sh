@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # The SUPER+A sessions, for AiPrompt.qml: history, starting and reopening them, and a commit for every change.
 #   ai-session.sh list            JSON [{p: opening prompt, id, cwd, ai: from SUPER+A, start, end, secs, turns: last few {q, a},
-#                                       files edited, commits made meanwhile, live: still running}], oldest first
+#                                       files edited, commits {h, s, reverted} the session made, live: still running}], oldest first
 #   ai-session.sh commits         number of commits in the repository
 #   ai-session.sh dirty           uncommitted files of the config's repository
 #   ai-session.sh clean commit|stash
 #   ai-session.sh new PROMPT      hypr-ai, with the commit rule added (ai-bin/claude)
 #   ai-session.sh resume ID CWD AI [PROMPT]   open that session in a terminal, sending it PROMPT
-#   ai-session.sh stop HYPR_AI    Stop hook: hypr-ai's check, then make Claude commit
+#   ai-session.sh prompt HYPR_AI  UserPromptSubmit hook: note where HEAD is, then hypr-ai's
+#   ai-session.sh stop HYPR_AI    Stop hook: hypr-ai's check, make Claude commit, record the session's commits
+#   ai-session.sh revert HASH     undo one of those commits (rolled back when the config then fails)
 set -u
 DIR="${HYPR_DIR:-$HOME/.config/hypr}"
-LOG="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai/hypr-ai.log"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr-ai"
+LOG="$STATE/hypr-ai.log"
+MADE="$STATE/commits" # "session hash" per commit a SUPER+A session made
 SELF="$(readlink -f "$0")"
 BIN="$(dirname "$SELF")/ai-bin"
 HYPR_AI="$(readlink -f "$DIR")/../scripts/hypr-ai"
@@ -18,6 +22,12 @@ HYPR_AI="$(readlink -f "$DIR")/../scripts/hypr-ai"
 
 repo() { git -C "$(readlink -f "$DIR")" "$@"; }
 dirty() { repo status --porcelain 2>/dev/null; }
+record() { # the commits since this turn's prompt
+  local head="$STATE/head-$1"
+  [ -f "$head" ] || return 0
+  repo rev-list --reverse "$(cat "$head")..HEAD" 2>/dev/null | sed "s/^/$1 /" >> "$MADE"
+  rm -f "$head"
+}
 
 case "${1:-}" in
 list)
@@ -47,13 +57,15 @@ list)
                 | .input.file_path | select(type == "string" and (startswith("/tmp/") | not))) as $f (.; .files[$f | split("/") | last] = true)
           else . end)
       | select(.p != null and (.cwd | startswith("/tmp/") | not))' "$f" 2>/dev/null
-  done | jq -cs --arg live "$live" --rawfile log <(cat "$LOG" 2>/dev/null) --rawfile git <(repo log --format='%ct%x09%s' 2>/dev/null) '
+  done | jq -cs --arg live "$live" --rawfile log <(cat "$LOG" 2>/dev/null) --rawfile git <(repo log --format='%H%x1f%s%x1f%b%x1e' 2>/dev/null) --rawfile made <(cat "$MADE" 2>/dev/null) '
     ($log | split("\n") | map(capture("^\\[[0-9]{4}-[^]]*\\] (?<p>.+)$").p) | INDEX(.)) as $sent
-    | ($git | split("\n") | map(split("\t") | select(length > 1) | {t: (.[0] | tonumber), s: .[1]})) as $commits
-    | def secs: .[0:19] + "Z" | fromdate;
-    sort_by(.start) | map((.start | secs) as $a | (.end | secs) as $b | . + {files: (.files // {} | keys),
-        live: (.id as $id | $live | split("\n") | index($id) != null),
-        commits: [$commits[] | select(.t >= $a and .t <= $b + 120) | .s],p: (.p | gsub("\n"; " ")), ai: ($sent[.p | split("\n")[0]] != null)})'
+    | ($git | split("\u001e") | map(ltrimstr("\n") | split("\u001f") | select(length > 2))) as $all
+    | ($all | map({key: .[0], value: .[1]}) | from_entries) as $subject
+    | ($all | map(.[2] | capture("This reverts commit (?<h>[0-9a-f]{40})").h) | INDEX(.)) as $reverted
+    | ($made | split("\n") | map(split(" ") | select(length == 2))) as $commits
+    | sort_by(.start) | map(.id as $id | . + {files: (.files // {} | keys),
+        live: ($live | split("\n") | index($id) != null),
+        commits: [$commits[] | select(.[0] == $id and $subject[.[1]] != null) | .[1] | {h: ., s: $subject[.], reverted: ($reverted[.] != null)}],p: (.p | gsub("\n"; " ")), ai: ($sent[.p | split("\n")[0]] != null)})'
   ;;
 commits)
   repo rev-list --count HEAD 2>/dev/null
@@ -71,18 +83,38 @@ clean)
 new)
   PATH="$BIN:$PATH" exec "$HYPR_AI" "$2"
   ;;
+prompt)
+  payload=$(cat)
+  mkdir -p "$STATE"
+  repo rev-parse HEAD > "$STATE/head-$(printf '%s' "$payload" | jq -r .session_id)" 2>/dev/null
+  printf '%s' "$payload" | "$2" --hook prompt
+  ;;
 stop)
   payload=$(cat)
+  id=$(printf '%s' "$payload" | jq -r .session_id)
   out=$(printf '%s' "$payload" | "$2" --hook stop)
   # anything printed means the change failed and was rolled back
-  if [ -n "$out" ]; then printf '%s\n' "$out"; exit 0; fi
-  [ -n "$(dirty)" ] || exit 0
+  if [ -n "$out" ]; then record "$id"; printf '%s\n' "$out"; exit 0; fi
+  [ -n "$(dirty)" ] || { record "$id"; exit 0; }
   if [ "$(printf '%s' "$payload" | jq -r '.stop_hook_active // false')" != true ]; then
     jq -n '{decision: "block", reason: "hypr-apply succeeded and there are uncommitted changes. Commit them now with git add and git commit, with a short message that says what changed."}'
   else # asked once already: commit it ourselves, so no change is left behind
     repo add -A && repo commit -qm "hypr-ai: changes left uncommitted by the session" ||
       notify-send -u critical "Hypr AI" "the change could not be committed"
+    record "$id"
   fi
+  ;;
+revert)
+  subject=$(repo log -1 --format=%s "$2")
+  fail() { notify-send -u critical "Hypr AI: not reverted" "$subject: $1"; exit 1; }
+  [ -z "$(dirty)" ] || fail "there are uncommitted changes"
+  repo revert --no-edit "$2" >/dev/null 2>&1 || { repo revert --abort 2>/dev/null; fail "later changes build on it, ask Claude to remove it"; }
+  if ! hypr-apply >/dev/null 2>&1; then
+    repo reset -q --hard HEAD~1 # the tree was clean: this only drops the revert
+    hypr-apply >/dev/null 2>&1
+    fail "the config does not load without it"
+  fi
+  notify-send "Hypr AI" "reverted: $subject"
   ;;
 resume)
   term="${TERMINAL:-kitty}"

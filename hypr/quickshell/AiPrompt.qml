@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 // SUPER+A: ask what should change; Enter opens the tiled session where Claude works
 // (hypr-ai, through ai-session.sh). Up/Down walk through earlier sessions, with their last chats and changes
-// above the box; Enter there reopens the session, sending it what you typed (if anything) as a new prompt. With uncommitted changes in the repository it first
+// above the box; Tab there picks one of its commits and Enter reverts it; Enter otherwise reopens the session, sending it what you typed (if anything) as a new prompt. With uncommitted changes in the repository it first
 // asks what to do with them. `qs ipc call ai toggle` shows/hides the box.
 Scope {
     id: root
@@ -16,6 +16,8 @@ Scope {
     readonly property var history: sessions.filter(s => !s.live) // earlier sessions {p, id, cwd, ai, start, end, turns, files, commits}, oldest first
     property int pos: 0       // history.length = the line being typed
     property string draft: "" // the new prompt, kept while browsing
+    property int sel: -1      // the commit of the old session picked with Tab
+    readonly property var commit: sel < 0 ? null : old?.commits[sel] ?? null
     property var changes: []  // uncommitted files
     property int commits: 0
     readonly property int made: sessions.filter(h => h.ai).length
@@ -57,12 +59,25 @@ Scope {
         if (next === pos || pending) return
         if (pos === history.length) draft = input.text
         pos = next
+        sel = -1
         input.text = next === history.length ? draft : "" // a reply belongs to the session it was typed at
+    }
+
+    function pick(): void { // the next commit that is still in, then none again
+        const c = old?.commits ?? []
+        let i = sel + 1
+        while (i < c.length && c[i].reverted) i++
+        sel = i < c.length ? i : -1
     }
 
     function submit(): void {
         if (pending) return answer("commit")
         if (!old && input.text === "") return
+        if (commit && input.text === "") {
+            if (changes.length) pending = ["revert", commit.h]
+            else start(["bash", script, "revert", commit.h])
+            return
+        }
         // a prompt sent from this box gets hypr-ai's checks and commits, also in a session started by hand
         const ai = !old || old.ai || input.text !== ""
         const args = old ? ["resume", old.id, old.cwd, String(ai), input.text] : ["new", input.text]
@@ -200,8 +215,10 @@ Scope {
                     text: {
                         const c = root.old?.commits ?? []
                         const f = root.old?.files ?? []
-                        const lines = c.slice(0, 3).map(s => "● " + s)
-                        if (c.length > 3) lines.push("● " + (c.length - 3) + " more commits")
+                        const from = Math.max(0, Math.min(root.sel - 1, c.length - 3)) // three, the picked one among them
+                        const lines = c.slice(from, from + 3).map((x, i) => (from + i === root.sel ? "▶ " : "● ")
+                            + x.s + (x.reverted ? "  (reverted)" : ""))
+                        if (c.length > 3) lines.push("  " + c.length + " commits")
                         if (f.length) lines.push("✎ " + f.join(", "))
                         return lines.join("\n")
                     }
@@ -249,6 +266,7 @@ Scope {
                         if (root.pending) root.pending = null
                         else root.open = false
                     }
+                    Keys.onTabPressed: if (!root.pending) root.pick()
                     Keys.onUpPressed: root.recall(-1)
                     Keys.onDownPressed: root.recall(1)
                     Keys.onPressed: event => {
@@ -262,7 +280,8 @@ Scope {
                     }
                 }
                 Label {
-                    text: root.old ? (input.text === "" ? "Enter reopens" : "Enter sends") : "↑ history"
+                    text: !root.old ? "↑ history" : input.text !== "" ? "Enter sends" : root.commit ? "Enter reverts"
+                        : (root.old.commits.some(c => !c.reverted) ? "Tab revert · " : "") + "Enter reopens"
                 }
             }
         }

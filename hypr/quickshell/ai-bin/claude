@@ -10,7 +10,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
   --settings) # the Stop hook runs through ai-session.sh: hypr-ai's check first, then the commit. Hooks are on
     # for this session even with disableAllHooks in the user's settings: the check and the commit depend on them
-    args+=("$1" "$(jq -c --arg s "$session" '.disableAllHooks = false | .hooks.Stop[0].hooks[0].command |= ("bash " + ($s | @sh) + " stop " + (rtrimstr(" --hook stop") | @sh))' <<<"$2")")
+    args+=("$1" "$(jq -c --arg s "$session" 'def via($event): "bash " + ($s | @sh) + " " + $event + " " + (rtrimstr(" --hook " + $event) | @sh);
+      .disableAllHooks = false | .hooks.UserPromptSubmit[0].hooks[0].command |= via("prompt") | .hooks.Stop[0].hooks[0].command |= via("stop")' <<<"$2")")
     shift 2 ;;
   --append-system-prompt)
     args+=("$1" "$2 Every change must be committed: once hypr-apply succeeds, git add the files you changed and git commit them with a short message.")
