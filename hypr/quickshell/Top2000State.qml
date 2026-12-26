@@ -79,14 +79,17 @@ Item {
                     list = list.slice().sort((a, b) => String(b.startdatetime || "").localeCompare(String(a.startdatetime || "")))
                     const t = list[0]
                     // NPO's feed can freeze for an hour: a song that ended long ago is not the one on air
-                    if (Date.now() - Date.parse(t.enddatetime) > 15 * 60000) { root.artist = root.title = root.number = ""; return }
+                    const left = Date.parse(t.enddatetime) - Date.now()
+                    // next look 10s before this song ends, then every 10s until the next one shows up; a frozen feed once a minute
+                    poll.interval = left < -15 * 60000 ? 60000 : left > 20000 ? left - 10000 : 10000
+                    if (left < -15 * 60000) { root.artist = root.title = root.number = ""; return }
                     root.artist = root.pick(t, ["artist", "artistName"])
                     // the feed puts the list position in the title: "#1684: Nightporter (Albumversie)"
                     const title = root.pick(t, ["title", "name"])
                     const m = /^#(\d+):\s*(.*)$/.exec(title)
                     root.title = m ? m[2] : title
                     root.number = m ? m[1] : root.find(t, 0)
-                } catch (e) {}
+                } catch (e) { poll.interval = 15000 }
             }
         }
     }
@@ -113,12 +116,18 @@ Item {
             }
         }
     }
+    // only poll while there is something to show it in: in season, or while the player runs
+    readonly property bool active: season || playing
+    onActiveChanged: if (active) fetch.running = true
+    Component.onCompleted: if (active) fetch.running = true
+    // no triggeredOnStart: every change of the interval would fire it again at once
     Timer {
-        interval: 4000; running: true; repeat: true; triggeredOnStart: true
+        id: poll
+        interval: 15000; running: root.active; repeat: true
         onTriggered: fetch.running = true
     }
     Timer {
-        interval: 60000; running: true; repeat: true; triggeredOnStart: true
+        interval: 60000; running: root.active; repeat: true; triggeredOnStart: true
         onTriggered: fetchShow.running = true
     }
     onOpenChanged: if (open) { fetch.running = true; fetchShow.running = true }
