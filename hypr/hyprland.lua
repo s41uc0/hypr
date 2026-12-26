@@ -127,6 +127,7 @@ bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal"
 bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
 bind(mod .. " + space",             hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher (apps, clipboard, files, extensions)")
 bind("Menu",                        hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher on Caps Lock")
+bind(mod .. " + period",            hl.dsp.exec_cmd("vicinae cmd launch core:search-emojis"), "Emoji picker (Vicinae)")
 bind(mod .. " + SHIFT + N",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call network toggle"), "network panel (wifi, mullvad, tailscale)")
 bind(mod .. " + M",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call audio toggle"), "audio panel (devices, mixer, priorities, pipes)")
 bind(mod .. " + D",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call display toggle"), "displays (only with several screens attached)")

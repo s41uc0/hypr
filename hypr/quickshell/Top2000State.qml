@@ -17,6 +17,9 @@ Item {
     property string show: ""      // DJ / programme on air
     property string showTime: ""
     property var slots: []        // on air and next: [{time, who, now}]
+    // the bar item is shown from 24 December until 01:00 on 1 January, hidden the rest of the year
+    readonly property bool season: (clock.date.getMonth() === 11 && clock.date.getDate() >= 24) || (clock.date.getMonth() === 0 && clock.date.getDate() === 1 && clock.date.getHours() < 1)
+    SystemClock { id: clock; precision: SystemClock.Minutes }
 
     function hhmm(v) { const d = new Date(v); return isNaN(d) ? "" : Qt.formatTime(d, "HH:mm") }
 

@@ -282,6 +282,7 @@ Variants {
             // NPO Radio 2 Top 2000: song on air and its number; click plays/stops it (mpv)
             Rectangle {
                 id: top2000Pill
+                visible: Top2000State.season || Top2000State.playing   // still there to stop it after midnight
                 Layout.fillHeight: true
                 Layout.topMargin: 5
                 Layout.bottomMargin: 5

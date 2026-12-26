@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "beautify-github-readme": {
+      "commit": "dbd18b6070ccbed50cd4d9d31fc051f6b4641a65",
+      "computedHash": "b663059f6782df14a5d5fb98f23af7a35ec44e831205456121c935de95009267",
+      "skillPath": "skills/beautify-github-readme/SKILL.md",
+      "source": "oil-oil/beautify-github-readme",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
