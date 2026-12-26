@@ -159,9 +159,72 @@ Variants {
 
                 }
             }
+            // the song recogniser; lit while it is open or listening on its own, with the song over its artist
+            Item {
+                id: songItem
+                x: clockText.x + clockText.width + 8
+                width: songRow.width + 8
+                height: parent.height
+                // a new song: the cover pops in and the two lines slide out from behind it
+                Connections { target: SongState; function onTitleChanged() { if (SongState.title !== "") slide.restart() } }
+                Row {
+                    id: songRow
+                    spacing: 6
+                    anchors.centerIn: parent
+                    // the album cover while there is a recognised song, else the note
+                    Image {
+                        id: songCover
+                        visible: SongState.title !== "" && status === Image.Ready
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22; height: 22
+                        sourceSize: Qt.size(44, 44)
+                        onVisibleChanged: if (visible) pop.restart()
+                        ParallelAnimation {
+                            id: pop
+                            NumberAnimation { target: songCover; property: "scale"; from: 0.2; to: 1; duration: 450; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+                            NumberAnimation { target: songCover; property: "rotation"; from: -180; to: 0; duration: 450; easing.type: Easing.OutCubic }
+                        }
+                        source: SongState.cover
+                        fillMode: Image.PreserveAspectCrop
+                    }
+                    Text {
+                        visible: !songCover.visible
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "♪"
+                        color: SongState.title !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim
+                        font.family: Theme.barFont; font.pixelSize: 18
+                        opacity: 0.8
+                    }
+                    Column {
+                        id: songText
+                        visible: SongState.title !== ""
+                        transform: Translate { id: shift }
+                        ParallelAnimation {
+                            id: slide
+                            NumberAnimation { target: songText; property: "opacity"; from: 0; to: 1; duration: 500 }
+                            NumberAnimation { target: shift; property: "x"; from: -16; to: 0; duration: 500; easing.type: Easing.OutCubic }
+                        }
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text {
+                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
+                            text: SongState.title
+                            color: Theme.bright; font.family: Theme.barFont; font.pixelSize: 11; font.bold: true
+                        }
+                        Text {
+                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
+                            text: SongState.artist
+                            color: Theme.text; font.family: Theme.barFont; font.pixelSize: 9
+                        }
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: { BarAnchor.set("song", mapToItem(null, width / 2, 0).x); SongState.open = !SongState.open }
+                }
+            }
             Item {
                 id: rightSlide
-                x: clockText.x + clockText.width + 14
+                x: songItem.x + songItem.width + 6
                 height: parent.height
                 width: mid.show ? rightRow.implicitWidth : 0
                 clip: true
@@ -326,54 +389,6 @@ Variants {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: { BarAnchor.set("progress", mapToItem(null, width / 2, 0).x); ProgressState.panelOpen = !ProgressState.panelOpen }
-                }
-            }
-
-            // the song recogniser; lit while it is open or listening on its own, with the song over its artist
-            Item {
-                Layout.leftMargin: 12
-                implicitWidth: songRow.width + 8
-                Layout.fillHeight: true
-                Row {
-                    id: songRow
-                    spacing: 6
-                    anchors.centerIn: parent
-                    // the album cover while there is a recognised song, else the note
-                    Image {
-                        id: songCover
-                        visible: SongState.title !== "" && status === Image.Ready
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 22; height: 22
-                        sourceSize: Qt.size(44, 44)
-                        source: SongState.cover
-                        fillMode: Image.PreserveAspectCrop
-                    }
-                    Text {
-                        visible: !songCover.visible
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "♪"
-                        color: SongState.title !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim
-                        font.family: Theme.barFont; font.pixelSize: 18
-                        opacity: 0.8
-                    }
-                    Column {
-                        visible: SongState.title !== ""
-                        anchors.verticalCenter: parent.verticalCenter
-                        Text {
-                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
-                            text: SongState.title
-                            color: Theme.bright; font.family: Theme.barFont; font.pixelSize: 11; font.bold: true
-                        }
-                        Text {
-                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
-                            text: SongState.artist
-                            color: Theme.text; font.family: Theme.barFont; font.pixelSize: 9
-                        }
-                    }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { BarAnchor.set("song", mapToItem(null, width / 2, 0).x); SongState.open = !SongState.open }
                 }
             }
 
