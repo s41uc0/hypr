@@ -310,8 +310,7 @@ Variants {
 
             Item {
                 id: rightSlide
-                x: songItem.shown ? songItem.x + songItem.width + 6 : clockText.x + clockText.width + 14
-                Behavior on x { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                x: songItem.x + songItem.width + 6
                 height: parent.height
                 width: mid.show ? rightRow.implicitWidth : 0
                 clip: true
