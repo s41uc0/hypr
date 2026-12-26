@@ -7,7 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 
 // The song recogniser as a small applet of its own: the note in the bar (click scans, right click opens this), or
-// `qs ipc call song toggle` (or `song listen speakers|mic` to start right away, `song auto true|false`).
+// `qs ipc call song toggle` (or `song scan speakers|mic` to start right away, `song auto true|false`).
 // It listens only when asked. With "automatic" on it also listens by itself, but to the one chosen
 // channel and nothing else (kept in the state dir, song.json).
 Scope {
@@ -29,7 +29,6 @@ Scope {
         onDone: r => {
             root.result = r
             if (r.found) { root.show(r); over.restart() }
-            else SongState.nothing()
         }
     }
 
@@ -133,7 +132,7 @@ Scope {
     IpcHandler {
         target: "song"
         function toggle(): void { SongState.open = !SongState.open }
-        function listen(source: string): void { SongState.open = true; root.listen(source) }
+        function scan(source: string): void { root.listen(source) }
         function auto(on: bool): void { root.setAuto(on) }
     }
 

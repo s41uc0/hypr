@@ -6,7 +6,6 @@ QtObject {
     property bool open: false
     property bool scanning: false
     signal scan()       // the note was clicked
-    signal nothing()    // that scan found nothing
     property bool auto: false    // automatic listening is on
     property string title: ""    // the song recognised as playing, shown in the bar ("" when there is none)
     property string artist: ""

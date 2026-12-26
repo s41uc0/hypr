@@ -6,6 +6,7 @@ import Quickshell.Widgets
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import Quickshell.Services.SystemTray
+import QtQuick.Shapes
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
@@ -163,53 +164,122 @@ Variants {
 
                 }
             }
-            // the song recogniser; lit while it is open or listening on its own, with the song over its artist
+            // the song recogniser, next to the clock. One shape that changes: the note, a ring going round while it
+            // searches (with "searching" lit from left to right), then the album cover. Ease only, no bounce.
             Item {
                 id: songItem
+                readonly property bool scanning: SongState.scanning
+                readonly property bool art: !scanning && SongState.title !== "" && songCover.status === Image.Ready
                 x: clockText.x + clockText.width + 8
                 width: songRow.width + 8
                 height: parent.height
-                // a new song: the cover pops in and the two lines slide out from behind it
-                Connections { target: SongState; function onTitleChanged() { if (SongState.title !== "") slide.restart() } }
+                clip: true
+                Behavior on width { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
                 Row {
                     id: songRow
+                    x: 4
                     spacing: 6
-                    anchors.centerIn: parent
-                    // the album cover while there is a recognised song, else the note
-                    Image {
-                        id: songCover
-                        visible: SongState.title !== "" && status === Image.Ready
-                        anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Item {
                         width: 22; height: 22
-                        sourceSize: Qt.size(44, 44)
-                        onVisibleChanged: if (visible) pop.restart()
-                        ParallelAnimation {
-                            id: pop
-                            NumberAnimation { target: songCover; property: "scale"; from: 0.2; to: 1; duration: 450; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
-                            NumberAnimation { target: songCover; property: "rotation"; from: -180; to: 0; duration: 450; easing.type: Easing.OutCubic }
-                        }
-                        source: SongState.cover
-                        fillMode: Image.PreserveAspectCrop
-                    }
-                    Text {
-                        visible: !songCover.visible
                         anchors.verticalCenter: parent.verticalCenter
-                        id: note
-                        text: "♪"
-                        color: SongState.title !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim
-                        font.family: Theme.barFont; font.pixelSize: 18
-                        opacity: 0.8
+                        // the note melts away into the ring and comes back out of it
+                        Text {
+                            anchors.centerIn: parent
+                            text: "♪"
+                            color: SongState.open || SongState.auto ? Theme.bright : Theme.dim
+                            font.family: Theme.barFont; font.pixelSize: 18
+                            opacity: songItem.scanning || songItem.art ? 0 : 0.8
+                            scale: songItem.scanning || songItem.art ? 0.3 : 1
+                            rotation: songItem.scanning ? 120 : 0
+                            Behavior on opacity { NumberAnimation { duration: 260 } }
+                            Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.InOutCubic } }
+                            Behavior on rotation { NumberAnimation { duration: 320; easing.type: Easing.InOutCubic } }
+                        }
+                        // the ring: an arc that grows and shrinks as it turns, around a breathing dot
+                        Item {
+                            id: ring
+                            anchors.fill: parent
+                            opacity: songItem.scanning ? 1 : 0
+                            scale: songItem.scanning ? 1 : (songItem.art ? 1.15 : 0.4)
+                            visible: opacity > 0
+                            Behavior on opacity { NumberAnimation { duration: 300 } }
+                            Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.InOutCubic } }
+                            Shape {
+                                anchors.fill: parent
+                                preferredRendererType: Shape.CurveRenderer
+                                RotationAnimator on rotation { running: ring.visible; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
+                                ShapePath {
+                                    strokeColor: Theme.bright; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                                    PathAngleArc {
+                                        id: arc
+                                        centerX: 11; centerY: 11; radiusX: 8.5; radiusY: 8.5; startAngle: 0; sweepAngle: 40
+                                        SequentialAnimation on sweepAngle {
+                                            running: ring.visible; loops: Animation.Infinite
+                                            NumberAnimation { from: 40; to: 280; duration: 800; easing.type: Easing.InOutSine }
+                                            NumberAnimation { from: 280; to: 40; duration: 800; easing.type: Easing.InOutSine }
+                                        }
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 5; height: 5; radius: 2.5; color: Theme.bright
+                                SequentialAnimation on opacity {
+                                    running: ring.visible; loops: Animation.Infinite
+                                    NumberAnimation { from: 0.25; to: 1; duration: 650; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 1; to: 0.25; duration: 650; easing.type: Easing.InOutSine }
+                                }
+                            }
+                        }
+                        // the cover: opens out of the ring as a circle and settles into a rounded square
+                        ClippingRectangle {
+                            anchors.fill: parent
+                            color: "transparent"
+                            radius: songItem.art ? 5 : 11
+                            opacity: songItem.art ? 1 : 0
+                            scale: songItem.art ? 1 : 0.6
+                            Behavior on radius { NumberAnimation { duration: 600; easing.type: Easing.InOutCubic } }
+                            Behavior on opacity { NumberAnimation { duration: 340 } }
+                            Behavior on scale { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
+                            Image {
+                                id: songCover
+                                anchors.fill: parent
+                                sourceSize: Qt.size(44, 44)
+                                source: SongState.cover
+                                fillMode: Image.PreserveAspectCrop
+                            }
+                        }
+                    }
+
+                    // "searching", with a glow that runs through the letters
+                    Row {
+                        id: searching
+                        visible: songItem.scanning
+                        anchors.verticalCenter: parent.verticalCenter
+                        property real glow: -3
+                        NumberAnimation on glow { running: searching.visible; from: -3; to: 12; duration: 1500; loops: Animation.Infinite }
+                        Repeater {
+                            model: "searching".split("")
+                            delegate: Text {
+                                required property string modelData
+                                required property int index
+                                readonly property real lit: Math.exp(-Math.pow(index - searching.glow, 2) / 3)
+                                text: modelData
+                                color: Theme.bright
+                                opacity: 0.3 + 0.7 * lit
+                                style: Text.Raised
+                                styleColor: Qt.rgba(1, 1, 1, 0.35 * lit)
+                                font.family: Theme.barFont; font.pixelSize: 11
+                            }
+                        }
                     }
                     Column {
-                        id: songText
-                        visible: SongState.title !== ""
-                        transform: Translate { id: shift }
-                        ParallelAnimation {
-                            id: slide
-                            NumberAnimation { target: songText; property: "opacity"; from: 0; to: 1; duration: 500 }
-                            NumberAnimation { target: shift; property: "x"; from: -16; to: 0; duration: 500; easing.type: Easing.OutCubic }
-                        }
+                        visible: !songItem.scanning && SongState.title !== ""
                         anchors.verticalCenter: parent.verticalCenter
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 450 } }
                         Text {
                             width: Math.min(implicitWidth, 220); elide: Text.ElideRight
                             text: SongState.title
@@ -222,22 +292,6 @@ Variants {
                         }
                     }
                 }
-                // scanning: the note (or cover) beats; nothing found: it shakes its head
-                SequentialAnimation {
-                    running: SongState.scanning
-                    loops: Animation.Infinite
-                    onStopped: songRow.scale = 1
-                    NumberAnimation { target: songRow; property: "scale"; to: 1.35; duration: 350; easing.type: Easing.OutQuad }
-                    NumberAnimation { target: songRow; property: "scale"; to: 0.9; duration: 450; easing.type: Easing.InQuad }
-                }
-                Connections { target: SongState; function onNothing() { no.restart() } }
-                SequentialAnimation {
-                    id: no
-                    loops: 3
-                    NumberAnimation { target: songRow; property: "rotation"; to: 14; duration: 60 }
-                    NumberAnimation { target: songRow; property: "rotation"; to: -14; duration: 120 }
-                    NumberAnimation { target: songRow; property: "rotation"; to: 0; duration: 60 }
-                }
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -248,6 +302,7 @@ Variants {
                     }
                 }
             }
+
             Item {
                 id: rightSlide
                 x: songItem.x + songItem.width + 6
