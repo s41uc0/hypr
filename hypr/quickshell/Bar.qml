@@ -338,7 +338,18 @@ Variants {
                     id: songRow
                     spacing: 6
                     anchors.centerIn: parent
+                    // the album cover while there is a recognised song, else the note
+                    Image {
+                        id: songCover
+                        visible: SongState.title !== "" && status === Image.Ready
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22; height: 22
+                        sourceSize: Qt.size(44, 44)
+                        source: SongState.cover
+                        fillMode: Image.PreserveAspectCrop
+                    }
                     Text {
+                        visible: !songCover.visible
                         anchors.verticalCenter: parent.verticalCenter
                         text: "♪"
                         color: SongState.title !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim

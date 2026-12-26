@@ -30,6 +30,7 @@ Scope {
         if (!r.found) return
         SongState.title = r.title
         SongState.artist = r.artist
+        SongState.cover = r.cover || ""
         over.interval = 1000 * (r.duration ? r.left + 15 : 180)
         over.restart()
     }

@@ -7,7 +7,7 @@
 Listens to nothing but the source it is given; silence is not sent anywhere.
 
 {"found": true, "artist", "title", "number" (Top 2000 position, "" when not on the list),
- "position" (seconds into the song now), "duration" (0 when unknown), "left"}
+ "position" (seconds into the song now), "duration" (0 when unknown), "left", "cover" (image URL, "" when there is none)}
 """
 import array, datetime, io, json, os, re, signal, subprocess, sys, tempfile, unicodedata, urllib.request, zipfile
 import xml.etree.ElementTree as ET
@@ -128,7 +128,8 @@ def recognise(source):
     if not j.get("matches"):
         return {"found": False}
     track = j["track"]
-    res = {"found": True, "artist": track["subtitle"], "title": track["title"], "number": ""}
+    res = {"found": True, "artist": track["subtitle"], "title": track["title"], "number": "",
+           "cover": track.get("images", {}).get("coverart", "")}
     try:
         row = lookup(res["artist"], res["title"])
         if row:

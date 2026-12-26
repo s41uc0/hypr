@@ -7,4 +7,5 @@ QtObject {
     property bool auto: false    // automatic listening is on
     property string title: ""    // the song recognised as playing, shown in the bar ("" when there is none)
     property string artist: ""
+    property string cover: ""    // album art URL of that song
 }
