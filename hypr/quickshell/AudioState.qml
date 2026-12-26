@@ -137,11 +137,14 @@ Scope {
                         c.duckUnit = "pct"
                     }
                     root.cfg = c; root.rebuild(); root.listKey = ""; root.refresh()
+                    // a cast that was running when the shell went away is over: undo what it hid and muted
+                    const back = (d.castHidden || []), unmute = (d.castMuted || [])
+                    if (back.length > 0 || unmute.length > 0) root.mutate(c2 => root.castUndo(c2, back, unmute))
                 }
             } catch (e) {}
         }
     }
-    Timer { id: saveSoon; interval: 400; onTriggered: store.setText(JSON.stringify({ v: 2, cfg: root.cfg })) }
+    Timer { id: saveSoon; interval: 400; onTriggered: store.setText(JSON.stringify({ v: 2, cfg: root.cfg, castHidden: root.castHidden, castMuted: root.castMuted })) }
 
     // ---- what PipeWire has -------------------------------------------------------------------------------
     property var byName: ({})       // every node by node.name
@@ -274,12 +277,17 @@ Scope {
         } else if (castHidden.length > 0 || castMuted.length > 0) {
             const back = castHidden, unmute = castMuted
             castHidden = []; castMuted = []
-            mutate(c => {
-                for (const ch of c.system.channels) if (back.includes(ch.key) && ch.kind === "app") ch.hidden = false
-                for (const m of unmute) { const o = pick(c, m.oid); const ch = o ? o.channels.find(x => x.id === m.id) : null; if (ch) ch.muted = false }
-            })
+            mutate(c => castUndo(c, back, unmute))
         }
     }
+    function castUndo(c, back, unmute) {
+        for (const ch of c.system.channels) if (back.includes(ch.key) && ch.kind === "app") ch.hidden = false
+        for (const m of unmute) { const o = pick(c, m.oid); const ch = o ? o.channels.find(x => x.id === m.id) : null; if (ch) ch.muted = false }
+    }
+    // the undo list is saved with the settings (audio.json): a restart of the shell in the middle of a cast
+    // would otherwise leave those programs hidden or muted for good
+    onCastHiddenChanged: saveSoon.restart()
+    onCastMutedChanged: saveSoon.restart()
 
     // Casting a screen: all sound is redirected to a silent "cast" output that is recorded and sent along, so it plays
     // on the TV and no longer here. The default output is put back when the cast ends. See CastState.

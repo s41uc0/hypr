@@ -601,7 +601,7 @@ if (AUDIO) startWebAudio(); else startMse();
 </script>"""
 
 
-def serve(mode, dev=None, ip="0.0.0.0", use_hls=False, fmp4=False):
+def serve(mode, dev=None, ip="0.0.0.0", use_hls=False, fmp4=False, allow=None):
     ctype = ("audio/mp4" if mode.startswith("audio") else "video/mp4") if fmp4 else "audio/mpeg" if mode.startswith("audio") and not use_hls else "application/x-mpegURL"
     hls = None
     if not fmp4 and (use_hls or not mode.startswith("audio")):   # video is HLS: Chromecast does not play a live fragmented mp4 from a plain stream
@@ -613,9 +613,17 @@ def serve(mode, dev=None, ip="0.0.0.0", use_hls=False, fmp4=False):
         def log_message(self, fmt, *a):
             HITS.append(1)
             if os.environ.get("CAST_DEBUG"): print("http", fmt % a, file=sys.stderr, flush=True)
+        def allowed(self):
+            # only the device being cast to (and this machine) may fetch the stream: the port is open on the LAN
+            who = self.client_address[0].removeprefix("::ffff:")
+            if allow is None or who == allow or who in ("127.0.0.1", "::1"): return True
+            self.send_error(403)
+            return False
         def do_HEAD(self):
+            if not self.allowed(): return
             self.send_response(200); self.send_header("Content-Type", ctype); self.end_headers()
         def do_GET(self):
+            if not self.allowed(): return
             if self.path.startswith("/spectrum"):
                 from urllib.parse import urlparse, parse_qs
                 w = int((parse_qs(urlparse(self.path).query).get("w") or ["1920"])[0]); w = max(160, min(w, 3840))
@@ -770,7 +778,7 @@ def start(kind, name, addr, port, mode, arg):
     local_ip.dev = None
     ip = local_ip(addr)
     own = kind == "chromecast" and not os.environ.get("CAST_HLS")   # our own receiver page, low latency
-    srv, ctype = serve(mode, local_ip.dev, ip, kind == "chromecast", own)
+    srv, ctype = serve(mode, local_ip.dev, ip, kind == "chromecast", own, addr)
     url = f"http://{ip}:{srv.server_address[1]}/" + ("player.html" if own else "stream.mp3" if ctype == "audio/mpeg" else "live.m3u8")
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
