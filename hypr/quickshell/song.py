@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""What song is this? Records a few seconds, asks Shazam (SongRec), prints one line of JSON.
+"""What song is this? Listens for a few seconds, asks Shazam (SongRec), prints one line of JSON.
 
     song.py speakers|mic|sink:NODE|URL    (speakers: what the computer is playing; sink: one channel only)
     song.py channels                      the NODE names
     song.py watch SOURCE                  say when the song may have changed (local only)
 
-Listens to nothing but the source it is given; silence is not sent anywhere.
+Listens to nothing but the source it is given.
 
 {"found": true, "artist", "title", "number" (Top 2000 position, "" when not on the list),
  "position" (seconds into the song now), "duration" (0 when unknown), "left", "cover" (image URL, "" when there is none)}
 """
-import array, datetime, io, json, math, os, re, signal, subprocess, sys, tempfile, unicodedata, urllib.request, zipfile
+import array, datetime, io, json, math, os, re, signal, subprocess, sys, tempfile, threading, time, unicodedata
+import urllib.request, zipfile
 import xml.etree.ElementTree as ET
 
-SECONDS = 12
+SECONDS = 12    # taken from a stream
+LISTEN = 18     # the longest to listen live before giving up
 CACHE = os.path.expanduser("~/.cache/hypr-song")
 DATA = os.path.expanduser("~/.local/share/hypr-song")
 LIST_URL = "https://cms-assets.nporadio.nl/npoRadio2/NPORADIO2TOP2000-%d.xlsx"
@@ -41,6 +43,12 @@ def channels():
             if p.get("media.class") == "Audio/Sink" and p["node.name"] not in ("hypr_discard", "hypr_cast")]
 
 
+def default_node(kind):
+    out = subprocess.run(["wpctl", "inspect", "@DEFAULT_AUDIO_%s@" % kind],
+                         check=True, capture_output=True, text=True, timeout=10).stdout
+    return re.search(r'node\.name = "([^"]+)"', out).group(1)
+
+
 def recorder(source):
     """pw-record for this computer's sound, one channel of it, or the microphone."""
     cmd = ["setpriv", "--pdeathsig", "KILL", "pw-record", "--rate", "16000", "--channels", "1"]
@@ -56,27 +64,42 @@ def recorder(source):
     return cmd
 
 
-def record(source, wav):
-    if "://" in source:
-        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-rw_timeout", "15000000", "-i", source,
-                        "-t", str(SECONDS), "-ac", "1", "-ar", "16000", wav], check=True, timeout=40)
-        return
-    cmd = recorder(source)
-    p = subprocess.Popen(cmd + [wav])
+def listen(source):
+    """SongRec's live mode on this computer's sound, a channel or the microphone: it asks Shazam every few
+    seconds while it records, and is stopped at the first match. Returns (its JSON, seconds it took) or None.
+
+    SongRec by itself opens the default microphone and only then moves to the device of -d, so the target is
+    also pinned from the start (PIPEWIRE_PROPS): that device or nothing."""
+    if source == "speakers":
+        node = default_node("SINK")
+    elif source == "mic":
+        node = default_node("SOURCE")
+    else:
+        node = source[5:]
+        if not source.startswith("sink:") or node not in [c[0] for c in channels()]:
+            raise RuntimeError("that channel is not there")
+    sink = source != "mic"
+    props = 'target.object="%s" node.dont-fallback=true node.dont-reconnect=true node.dont-move=true' % node
+    if sink:
+        props += " stream.capture.sink=true"
+    program = songrec()
+    start = time.monotonic()
+    p = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", program, "listen", "--json", "--disable-mpris",
+                          "--request-interval", "4", "--audio-device", node + (".monitor" if sink else "")],
+                         env=dict(os.environ, PIPEWIRE_PROPS="{ %s }" % props),
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    timer = threading.Timer(LISTEN, p.kill)
+    timer.start()
     try:
-        p.wait(SECONDS)
-    except subprocess.TimeoutExpired:
-        p.send_signal(signal.SIGINT)    # lets it finish the wav header
-        p.wait(5)
+        for line in p.stdout:
+            if line.startswith("{"):
+                j = json.loads(line)
+                if j.get("matches"):
+                    return j, time.monotonic() - start
+        return None
     finally:
+        timer.cancel()
         p.kill()
-
-
-def silent(wav):
-    with open(wav, "rb") as f:
-        data = f.read()[44:]
-    samples = array.array("h", data[:len(data) // 2 * 2])
-    return not samples or max(map(abs, samples)) < 100
 
 
 def watch(source):
@@ -159,14 +182,17 @@ def lookup(artist, title):
 
 
 def recognise(source):
-    with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR")) as tmp:
-        wav = tmp + "/a.wav"
-        record(source, wav)
-        if silent(wav):
-            return {"found": False, "silent": True}
-        out = subprocess.run([songrec(), "audio-file-to-recognized-song", wav],
-                             check=True, capture_output=True, timeout=30).stdout
-    j = json.loads(out)
+    if "://" in source:
+        # a stream: take a piece of it and recognise that
+        with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR")) as tmp:
+            wav = tmp + "/a.wav"
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-rw_timeout", "15000000", "-i", source,
+                            "-t", str(SECONDS), "-ac", "1", "-ar", "16000", wav], check=True, timeout=40)
+            out = subprocess.run([songrec(), "audio-file-to-recognized-song", wav],
+                                 check=True, capture_output=True, timeout=30).stdout
+        j, heard = json.loads(out), SECONDS
+    else:
+        j, heard = listen(source) or ({}, 0)
     if not j.get("matches"):
         return {"found": False}
     track = j["track"]
@@ -185,7 +211,7 @@ def recognise(source):
     except Exception as e:
         print("duration: %s" % e, file=sys.stderr)
     # the offset is where the sample starts in the song
-    position = j["matches"][0]["offset"] + SECONDS
+    position = j["matches"][0]["offset"] + heard
     res.update(position=round(position), duration=round(duration),
                left=round(max(0, duration - position)) if duration else 0)
     return res

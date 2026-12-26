@@ -106,8 +106,7 @@ Scope {
             if (!root.watching) return
             if (r.found || r.error) root.result = r
             root.show(r)
-            if (r.silent) root.put("", "", "")
-            else if (!r.found && root.retries++ < 2) retry.restart()    // talk or an intro: try again shortly
+            if (!r.found && root.retries++ < 2) retry.restart()    // talk or an intro: try again shortly
         }
     }
     Timer { id: retry; interval: 20000; onTriggered: if (root.watching) autoRec.listen() }
