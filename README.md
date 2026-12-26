@@ -1,17 +1,32 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="hypr: a Hyprland desktop with a per-app mixer, casting to TVs and speakers, and a prompt where Claude changes the config">
+  <a href="./docs/media/hero-2560.webp"><img src="./docs/media/hero-1600.webp" width="100%" alt="The hypr desktop: the Hyprland wiki in Firefox, hyprland.lua in Neovim and a download in a terminal, tiled without gaps; the bar on top shows a spectrogram of the music that plays, the Top 2000 number and the download's progress"></a>
 </p>
 
 A [Hyprland](https://hypr.land) desktop (Lua config, ported from an i3 setup) with its own
-[Quickshell](https://quickshell.org) UI. Two things make it worth a clone: a mixer that routes
-and ducks every program, and casting of any output or screen to the TV.
+[Quickshell](https://quickshell.org) UI: a mixer that routes and ducks every program, casting of any
+output or screen to the TV, and SUPER+A, where you say what should change and Claude Code changes the config.
+The page with the clips: **[s41uc0.github.io/hypr](https://s41uc0.github.io/hypr/)**.
+
+<p align="center">
+  <img src="./docs/media/duck.gif" width="760" alt="The mixer's System output: Discord on top starts talking, mpv under it is lowered by 50% while it talks, then comes back up">
+</p>
 
 <table>
   <tr>
-    <td width="65%"><img src="./assets/readme/mixer.png" alt="The mixer panel: the system output with Firefox as a channel, ducking and a play-on menu"><br><sub><b>Mixer</b> (SUPER+M)</sub></td>
-    <td width="35%"><img src="./assets/readme/cast.png" alt="The Cast tab listing Chromecast and AirPlay devices on the network"><br><sub><b>Cast</b> (SUPER+D)</sub></td>
+    <td width="65%"><img src="./docs/media/mixer-1880.webp" alt="The mixer on its Stream output: Discord, a USB microphone, mpv, Firefox, Spotify, SuperTuxKart and the Music output as channels, each with a volume, a level and how much it is lowered while a channel above it plays"><br><sub><b>Mixer</b> (SUPER+M): outputs you add, each a speaker and a microphone; channels are apps, microphones or other outputs, in order of priority</sub></td>
+    <td width="35%"><img src="./docs/media/cast-poster.webp" alt="The Cast tab with the Stream output being cast to a Chromecast, next to the TV showing the receiver page: the track with its cover and the spectrogram"><br><sub><b>Cast</b> (SUPER+C): audio, a screen or a new virtual screen to Chromecast, AirPlay or DLNA</sub></td>
   </tr>
 </table>
+
+## Things nobody else asked for
+
+- The lock screen plays *Logistics*, a film of about 843 hours, from where it stopped last time, with
+  an ETA worked out from how long you keep your screen locked per day. It runs in its own process.
+- A Top 2000 button: NPO Radio 2's song on air with its number, the DJ and who is on next, the radio or
+  the studio video, Last.fm scrobbling. The panel has falling snow.
+- The bar turns into a spectrogram while music plays (a small Wayland client in C), and the TV gets the
+  same spectrogram on the cast receiver page (numpy).
+- Caps Lock opens the launcher, and its light stays on while the launcher is open.
 
 ## Install
 
@@ -31,26 +46,12 @@ ln -sfn ~/Projects/hypr/hypr ~/.config/hypr
 ```
 
 Requires Hyprland 0.57+ and `quickshell`. The SUPER+A prompt also needs `claude` (Claude Code, logged in); `fuzzel` is its fallback.
-Quickshell 0.3.2 has no hot reload: run `hypr-apply` after editing QML.
+Quickshell 0.3.2 has no hot reload: run `hypr-apply` after editing QML. SUPER+CTRL+ALT+H lists every keybinding;
+`CLAUDE.md` documents each component.
 
-## What you get
+## Captures
 
-**A mixer that routes sound the way you think about it.** The System output plays on the device
-you pick and programs join it on their own. Add virtual outputs, each a speaker and a mic with its
-own name. Every output has channels (an app, a mic or another output) with volume, drag order and
-ducking as a percentage of the volume. Also: Bluetooth card profiles (A2DP vs headset),
-per-stream routing, peak meters and media controls per program.
-
-**Casting from the same panel.** Send audio (the system output or any mixer output) or a screen,
-real or virtual, to Chromecast (its own low-latency receiver page), AirPlay or DLNA. Audio casts
-can show a spectrogram and what is playing. The stream is served on port 8080 and only the device
-being cast to may fetch it.
-
-**A desktop you change by asking.** Press SUPER+A, say "make the gaps bigger" or "SUPER+B opens
-firefox", and an interactive Claude Code session edits `hypr/hyprland.lua`. When it stops, the
-change is checked with `Hyprland --verify-config`, reloaded, and rolled back if it fails.
-
-**The rest of the desktop.** A bar whose background follows the window below it and that shows a
-spectrogram while music plays; notification daemon and centre; display, network, Bluetooth,
-clipboard, calendar and progress panels; a lock screen in its own process; Top 2000 radio with
-Last.fm scrobbling. SUPER+CTRL+ALT+H lists every keybinding; `CLAUDE.md` documents each component.
+The screenshots and clips are made with `scripts/hypr-demo`: a nested demo session with its own home,
+audio and D-Bus, and made-up networks, devices and apps (the mixer's Discord, Spotify and SuperTuxKart
+are test streams with those names). Music: Kevin MacLeod (incompetech.com), CC BY 4.0. Wallpaper:
+"Twilight December 30, 2016" by diego_torres, CC0.

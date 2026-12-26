@@ -1,0 +1,5 @@
+#!/bin/sh
+# the demo's "TV": the cast player page in a kiosk Firefox of its own on the second screen (HEADLESS-3)
+url=$1
+dir="$HYPR_DEMO_ROOT/ff/tv"
+hyprctl dispatch "hl.dsp.exec_cmd([[firefox --name demo-tv --class demo-tv --profile '$dir' --no-remote --kiosk '$url']], { monitor = 'HEADLESS-3' })" >/dev/null

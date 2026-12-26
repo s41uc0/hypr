@@ -1,0 +1,534 @@
+#!/usr/bin/env bash
+# hypr-demo: a throwaway desktop for the screenshots and clips of the project page (docs/).
+#
+# It runs next to the session you are in, never in it: a nested Hyprland (one window on your desktop)
+# that draws onto a headless 2560x1440 screen, with its own HOME (a copy of this checkout's config),
+# runtime dir, D-Bus, PipeWire and WirePlumber (no hardware), and made-up networks, cast devices and apps
+# (scripts/demo/). Every hyprctl and qs call it makes is checked to go to the demo first.
+#
+#   hypr-demo up              build the tools (nix, the first time), fetch the media, start the session
+#   hypr-demo shot NAME       a still to out/NAME.png: hero mixer top2000 network notify display lock (last: it stays locked)
+#   hypr-demo clip NAME       a clip to out/NAME.mp4 (+ a poster): duck (also duck.gif) cast ai
+#   hypr-demo all             up, then every shot and clip the page uses, in order
+#   hypr-demo publish         the captures in out/ as the page's media in docs/media (WebP/AVIF, posters)
+#   hypr-demo run 'CMD'       a command in the demo, with its helpers (hc = hyprctl, qsc = qs of the shell)
+#   hypr-demo env             the environment, to look around by hand: eval "$(hypr-demo env)"
+#   hypr-demo down            stop every process of the demo
+#
+# HYPR_DEMO_ROOT (default ~/.cache/hypr-demo) holds the tools link, the media, the demo home and out/;
+# the sockets are in $XDG_RUNTIME_DIR/hypr-demo.
+# The ai clip runs your real Claude Code with your login (one short Sonnet turn): the demo home links
+# .claude and .claude.json to yours for that scene only.
+set -euo pipefail
+
+REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+KIT=$REPO/scripts/demo
+ROOT=${HYPR_DEMO_ROOT:-/tmp/hypr-demo}   # a neutral path: Claude Code shows where it works
+case "$ROOT" in */hypr-demo*) ;; *) echo "HYPR_DEMO_ROOT must end in hypr-demo (it gets emptied)" >&2; exit 1 ;; esac
+OUT=$ROOT/out
+# the runtime dir (sockets: their paths must stay short), a directory of its own next to your session's
+case "${XDG_RUNTIME_DIR:-}" in
+*/hypr-demo) RUN=$XDG_RUNTIME_DIR ;;
+*) RUN=${XDG_RUNTIME_DIR:-/tmp}/hypr-demo ;;
+esac
+DESK=HEADLESS-2   # the screen that is captured
+TV=HEADLESS-3     # the "TV" of the cast clip
+mkdir -p "$ROOT/log" "$OUT"
+
+say() { printf '\033[1;34m::\033[0m %s\n' "$*" >&2; }
+die() { printf 'hypr-demo: %s\n' "$*" >&2; exit 1; }
+
+# ---- the environment of the demo -----------------------------------------------------------------
+# what is needed from the real session, kept from the first `up`
+host_env() {
+    if [ ! -s "$ROOT/host.env" ]; then
+        local wd=${WAYLAND_DISPLAY:-wayland-0}
+        case "$wd" in /*) ;; *) wd=$(dirname "$RUN")/$wd ;; esac
+        {
+            printf 'PARENT_WAYLAND=%q\n' "$wd"
+            printf 'HOST_PATH=%q\n' "$PATH"
+            printf 'REAL_HOME=%q\n' "$HOME"
+            printf 'REAL_CLAUDE=%q\n' "$(command -v claude || true)"
+        } > "$ROOT/host.env"
+    fi
+    # shellcheck source=/dev/null
+    . "$ROOT/host.env"
+}
+
+demo_env() {
+    host_env
+    export HOME=$ROOT/home XDG_RUNTIME_DIR=$RUN
+    export XDG_CONFIG_HOME=$HOME/.config XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache XDG_DATA_HOME=$HOME/.local/share
+    export HYPR_DEMO_ROOT=$ROOT HYPR_DEMO_TOOLS=$ROOT/tools HYPR_DEMO_CLAUDE=$REAL_CLAUDE
+    export PATH=$ROOT/bin:$ROOT/tools/bin:$HOST_PATH
+    export DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus DBUS_SYSTEM_BUS_ADDRESS=unix:path=$RUN/system-bus
+    export SHELL=$ROOT/bin/demo-shell
+    export HYPR_LOCK_AHEAD_MIN=9          # the lock screen keeps 3 chunks of the film, not 40
+    unset HYPRLAND_INSTANCE_SIGNATURE HYPRLAND_CMD WAYLAND_DISPLAY DISPLAY XAUTHORITY SWAYSOCK I3SOCK \
+        PULSE_SERVER PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR SSH_AUTH_SOCK GNOME_KEYRING_CONTROL \
+        DESKTOP_SESSION XDG_SESSION_ID XDG_SESSION_DESKTOP XDG_CURRENT_DESKTOP XDG_SEAT XDG_VTNR \
+        KITTY_WINDOW_ID KITTY_PID KITTY_PUBLIC_KEY TMUX NVIM QS_CONFIG_PATH
+    # started from a Claude Code session: its markers would follow the demo's claude into the SUPER+A tile
+    local v
+    for v in $(compgen -e | grep -E '^CLAUDE' || true); do unset "$v"; done
+    local sig
+    sig=$(ls "$RUN/hypr" 2>/dev/null | head -1 || true)
+    if [ -n "$sig" ]; then
+        export HYPRLAND_INSTANCE_SIGNATURE=$sig
+        local w
+        w=$(cd "$RUN" && ls wayland-* 2>/dev/null | grep -v lock | head -1 || true)
+        [ -n "$w" ] && export WAYLAND_DISPLAY=$w
+    fi
+}
+
+# hyprctl and qs only ever talk to the demo
+guard() {
+    [ "${XDG_RUNTIME_DIR:-}" = "$RUN" ] || die "not in the demo environment"
+    [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -S "$RUN/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ] || die "the demo Hyprland is not running"
+}
+hc() { guard; hyprctl "$@"; }
+qsc() { guard; qs -p "$HOME/.config/hypr/quickshell" "$@"; }
+qsl() { guard; qs -p "$HOME/.config/hypr/quickshell-lock" "$@"; }
+# run a command the way the config does (Hyprland's own environment: TERMINAL, KITTY_CONFIG_DIRECTORY ...)
+spawn() { hc dispatch "hl.dsp.exec_cmd([[$1]]${2:+, $2})" >/dev/null; }
+
+start() { # name command...: a background process of the demo
+    local name=$1; shift
+    setsid "$@" > "$ROOT/log/$name.log" 2>&1 < /dev/null &
+}
+wait_for() { # seconds test...
+    local n=$(( $1 * 10 )); shift
+    while ! "$@" 2>/dev/null; do n=$((n - 1)); [ "$n" -gt 0 ] || return 1; sleep 0.1; done
+}
+
+# every process of the demo: they all have its runtime dir (this script and its callers excepted)
+demo_pids() {
+    local p self=" $$ $PPID $BASHPID "
+    for p in /proc/[0-9]*; do
+        case "$self" in *" ${p#/proc/} "*) continue ;; esac
+        grep -qzx "XDG_RUNTIME_DIR=$RUN" "$p/environ" 2>/dev/null && echo "${p#/proc/}"
+    done
+    return 0
+}
+
+# ---- tools and media -------------------------------------------------------------------------------
+tools() {
+    [ -x "$ROOT/tools/bin/Hyprland" ] && return
+    say "building the tools (nix, once)"
+    nix build --impure --out-link "$ROOT/tools" --expr "import $KIT/tools.nix { flake = builtins.getFlake \"path:$REPO\"; }"
+}
+
+media() {
+    local m=$ROOT/media f
+    mkdir -p "$m"
+    # music: Kevin MacLeod (incompetech.com), CC BY 4.0
+    for f in Funkorama Pixelland Hyperfun; do
+        [ -s "$m/$f.mp3" ] || curl -fsSL -o "$m/$f.mp3" "https://incompetech.com/music/royalty-free/mp3-royaltyfree/$f.mp3"
+    done
+    # wallpaper: "Twilight December 30, 2016" by diego_torres, CC0 (Wikimedia Commons)
+    [ -s "$m/wallpaper.png" ] || curl -fsSL -A 'hypr-demo (github.com/s41uc0/hypr)' \
+        "https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file/Twilight_December_30%2C_2016.jpg&width=2560" \
+        | ffmpeg -loglevel error -y -i - "$m/wallpaper.png"
+    local raw="-f s16le -ar 48000 -ac 2"
+    [ -s "$m/spotify.raw" ] || ffmpeg -loglevel error -y -i "$m/Pixelland.mp3" $raw "$m/spotify.raw"
+    [ -s "$m/game.raw" ] || ffmpeg -loglevel error -y -i "$m/Hyperfun.mp3" $raw "$m/game.raw"
+    # the voice on Discord and the one in the microphone (the clips are silent: it only has to be speech)
+    [ -s "$m/voice.raw" ] || espeak-ng -v en-us+m3 -s 150 --stdout \
+        "Can you hear me? Okay. The build is green, so I am merging it after lunch." \
+        | ffmpeg -loglevel error -y -i - -af "volume=6dB" $raw "$m/voice.raw"
+    [ -s "$m/mic.raw" ] || espeak-ng -v en-gb+f2 -s 150 --stdout "Yes, loud and clear. Go ahead." \
+        | ffmpeg -loglevel error -y -i - -af "volume=6dB" $raw "$m/mic.raw"
+    [ -s "$m/rain.ogg" ] || ffmpeg -loglevel error -y -f lavfi -i "anoisesrc=color=brown:amplitude=0.4:duration=120" \
+        -af "lowpass=f=2500,afade=t=in:d=1" -c:a libvorbis "$m/rain.ogg"
+    cp "$KIT/data/rain.html" "$m/rain.html"
+}
+
+# ---- the session -----------------------------------------------------------------------------------
+setup_home() {
+    say "fresh demo home"
+    rm -rf "$ROOT/home" "$RUN" "$ROOT/bin" "$ROOT/ff"
+    mkdir -p "$ROOT/home/.config" "$ROOT/bin" "$ROOT/ff/main" "$ROOT/ff/tv"
+    mkdir -m 700 "$RUN"
+    # a copy of the config, so SUPER+A and hypr-apply change that one and not your checkout: ~/.config/hypr
+    # and the scripts next to it (the binds run ~/.config/hypr/../scripts/hypr-ai), a real directory so that
+    # Claude Code shows it as ~/.config/hypr
+    cp -r "$REPO/hypr" "$REPO/scripts" "$ROOT/home/.config/"
+    cp "$ROOT/media/wallpaper.png" "$ROOT/home/.config/hypr/wallpaper.png"
+    git -C "$ROOT/home/.config" init -q && git -C "$ROOT/home/.config" add hypr scripts \
+        && git -C "$ROOT/home/.config" -c user.name=demo -c user.email=demo@localhost commit -qm demo
+    mkdir -p "$ROOT/home/.config/pipewire/pipewire.conf.d" "$ROOT/home/.config/wireplumber/wireplumber.conf.d"
+    cp "$KIT/conf/pipewire.conf" "$ROOT/home/.config/pipewire/pipewire.conf.d/90-demo.conf"
+    cp "$KIT/conf/wireplumber.conf" "$ROOT/home/.config/wireplumber/wireplumber.conf.d/90-demo.conf"
+    cp "$KIT/conf/user.js" "$ROOT/ff/main/user.js"; cp "$KIT/conf/user.js" "$ROOT/ff/tv/user.js"
+    local f
+    for f in "$KIT"/bin/*; do ln -s "$f" "$ROOT/bin/"; done
+    for f in spotify discord bitwarden vicinae hypr-caps-led pkill waybar; do ln -s "$KIT/bin/noop" "$ROOT/bin/$f"; done
+    printf '#!/bin/sh\nexec bash --rcfile %q -i "$@"\n' "$KIT/conf/bashrc" > "$ROOT/bin/demo-shell"
+    chmod +x "$ROOT/bin/demo-shell"
+    # the lock screen: a week of locking about an hour a day, somewhere along the film
+    mkdir -p "$ROOT/home/.local/state/hypr-lock"
+    echo 412000 > "$ROOT/home/.local/state/hypr-lock/position"
+    local d
+    for d in 1 2 3 4 5 6 7; do
+        printf '%s %s\n' "$(date -d "-$d day" +%F)" $(( 3100 + (d * 397) % 1100 ))
+    done > "$ROOT/home/.local/state/hypr-lock/history"
+}
+
+up() {
+    [ -z "$(demo_pids)" ] || die "already running (hypr-demo down first)"
+    host_env
+    tools
+    PATH=$ROOT/tools/bin:$PATH media
+    setup_home
+    demo_env
+    say "buses and audio"
+    start dbus dbus-daemon --session --nofork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS"
+    start dbus-system dbus-daemon --session --nofork --nopidfile --address="$DBUS_SYSTEM_BUS_ADDRESS"
+    wait_for 5 test -S "$RUN/bus"
+    start pipewire pipewire
+    wait_for 5 test -S "$RUN/pipewire-0"
+    start wireplumber wireplumber
+    start pipewire-pulse pipewire-pulse
+    wait_for 5 test -S "$RUN/pulse/native"
+    say "nested Hyprland"
+    WAYLAND_DISPLAY=$PARENT_WAYLAND start hyprland Hyprland
+    wait_for 20 sh -c "ls '$RUN'/hypr/*/.socket.sock" || die "Hyprland did not start (log/hyprland.log)"
+    sleep 1
+    demo_env
+    screens
+    audio
+    mixer_config
+    say "up: eval \"\$($0 env)\" to look around"
+}
+
+# the desk screen (and the TV for the cast clip), the nested window's own output off
+screens() {
+    local scale=${1:-1} tv=${2:-}
+    local have; have=$(hc monitors all -j | jq -r '.[].name')
+    grep -qx "$DESK" <<<"$have" || hc output create headless "$DESK" >/dev/null
+    if [ -n "$tv" ]; then grep -qx "$TV" <<<"$have" || hc output create headless "$TV" >/dev/null; fi
+    local code="hl.monitor({ output = '$DESK', mode = '2560x1440@60', position = '0x0', scale = $scale, disabled = false, mirror = 'none' })"
+    if [ "$scale" = 2 ]; then code="hl.monitor({ output = '$DESK', mode = '3840x2160@60', position = '0x0', scale = 2, disabled = false, mirror = 'none' })"; fi
+    [ -n "$tv" ] && code+=" hl.monitor({ output = '$TV', mode = '1920x1080@60', position = '1920x0', scale = 1, disabled = false, mirror = 'none' })"
+    local n; for n in $(hc monitors all -j | jq -r '.[].name | select(startswith("HEADLESS") | not)'); do code+=" hl.monitor({ output = '$n', disabled = true })"; done
+    hc eval "$code" >/dev/null
+    hc eval "hl.config({ cursor = { inactive_timeout = 1 } })" >/dev/null || true   # no pointer in the stills (it shows when it moves)
+    [ -z "$tv" ] && grep -qx "$TV" <<<"$have" && hc output remove "$TV" >/dev/null || true
+    sleep 1
+    restart_shell
+}
+
+# the shell again, so it takes the desk screen as its first one (the spectrogram draws on that one)
+stop_shell() {
+    local id
+    while id=$(qsc list 2>/dev/null | awk '/^Instance/{gsub(":", "", $2); print $2; exit}') && [ -n "$id" ]; do
+        guard; qs kill -i "$id" >/dev/null 2>&1 || break; sleep 0.3
+    done
+    sleep 0.3
+}
+restart_shell() {
+    stop_shell
+    spawn "qs -p \$HOME/.config/hypr/quickshell"
+    wait_for 15 sh -c "qs -p '$HOME/.config/hypr/quickshell' list | grep -q 'Process ID'"
+    sleep 5   # the bar captures its screen only after 4 s (BarBackground settled)
+    close_crash_dialogs
+}
+# Quickshell 0.3.2 segfaults when it is stopped while the bar captures the screen, and its crash dialog
+# (which prints the demo's paths) opens as a window: close it
+close_crash_dialogs() {
+    local pid
+    for pid in $(hc clients -j | jq -r '.[] | select(.class == "org.quickshell") | .pid'); do kill "$pid" 2>/dev/null || true; done
+}
+
+# ---- what plays ------------------------------------------------------------------------------------
+# mpv (music, with MPRIS) and Firefox are real; Discord, Spotify and SuperTuxKart are pacat streams carrying
+# those names: the mixer only knows a program by its application.name.
+feed() { # name icon raw-file [--trigger]
+    start "feed-$1" sh -c "demo-feed '$3' ${4:-} | pacat --playback --raw --format=s16le --rate=48000 --channels=2 \
+        --latency-msec=40 --client-name='$1' --stream-name='$1' --property=application.name='$1' \
+        --property=application.icon_name='$2'"
+}
+audio() {
+    local m=$ROOT/media
+    pactl set-default-sink demo_speakers
+    pactl set-default-source demo_mic
+    pgrep -f "Funkorama.mp3" >/dev/null || start mpv mpv --no-video --loop-file=inf --volume=80 \
+        --script="$ROOT/tools/share/mpv/scripts/mpris.so" "$m/Funkorama.mp3"
+    pgrep -f "voice.raw --trigger" >/dev/null || feed Discord discord "$m/voice.raw" --trigger
+    pgrep -f "demo-feed $m/spotify.raw" >/dev/null || feed Spotify spotify "$m/spotify.raw"
+    pgrep -f "demo-feed $m/game.raw" >/dev/null || feed SuperTuxKart supertuxkart "$m/game.raw"
+    # the voice in the microphone (a passive stream: not a program of its own in the mixer)
+    pgrep -f "mic.raw --trigger" >/dev/null || start feed-mic sh -c "demo-feed '$m/mic.raw' --trigger | pw-cat -p -a \
+        --format s16 --rate 48000 --channels 2 --target hypr_demo_mic_in -P '{ node.passive = true }' -"
+    pgrep -f "demo-tv" >/dev/null && return 0
+    if ! hc clients -j | jq -e '.[] | select(.class == "firefox")' >/dev/null; then
+        spawn "firefox --profile '$ROOT/ff/main' --no-remote 'https://wiki.hypr.land/Configuring/' 'file://$m/rain.html'"
+        wait_for 30 sh -c "hyprctl clients -j | jq -e '.[] | select(.class == \"firefox\")' >/dev/null"
+    fi
+}
+# mpv sometimes ends up paused (a restart of the shell): it has to play for the spectrogram and the mixer
+music_on() {
+    local n
+    n=$(busctl --user list 2>/dev/null | awk '/mpris.MediaPlayer2.mpv/{print $1; exit}')
+    [ -n "$n" ] && busctl --user call "$n" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Play || true
+}
+# a click at x,y (logical pixels of the desk screen); the pointer stays there
+click() { hc dispatch "hl.dsp.cursor.move({ x = $1, y = $2 })" >/dev/null; sleep 0.15; wlrctl pointer click left; }
+speak() { kill -USR1 $(pgrep -f "voice.raw --trigger" | head -1); }       # Discord says one sentence
+talk() { kill -USR1 $(pgrep -f "mic.raw --trigger" | head -1); }         # and you answer
+# the mixer as the demo has it (scripts/demo/data/audio.json): three outputs, one feeding another
+mixer_config() {
+    local f
+    f=$(ls "$XDG_STATE_HOME"/quickshell/by-shell/*/audio.json 2>/dev/null | head -1)
+    [ -n "$f" ] || f=$XDG_STATE_HOME/quickshell/by-shell/$(qsc list | awk '/Shell ID/{print $3; exit}')/audio.json
+    mkdir -p "$(dirname "$f")"
+    stop_shell   # first: a running shell writes its own settings back
+    cp "$KIT/data/audio.json" "$f"
+    restart_shell
+}
+
+# ---- captures --------------------------------------------------------------------------------------
+park() { hc dispatch "hl.dsp.cursor.move({ x = 4, y = 1075 })" >/dev/null; }   # the pointer out of the way
+# the open panel (the overlay layer, exactly; its own border included), at the screen's pixels
+panel_geometry() {
+    hc layers -j | jq -r '[.[] | .levels["3"][]? | select(.namespace == "quickshell")] | max_by(.w * .h) | "\(.x),\(.y) \(.w)x\(.h)"'
+}
+panel_shot() { park; sleep 0.3; grim -g "$(panel_geometry)" "$OUT/$1.png"; say "out/$1.png"; }
+screen_shot() { park; sleep 1.6; grim -o "$DESK" "$OUT/$1.png"; say "out/$1.png"; }
+
+# a recording of the desk screen (or a part: "x,y wxh" in logical pixels) or of another output, until rec_stop
+rec_start() { # name output [geometry]
+    start "rec-$1" wf-recorder -y -o "$2" ${3:+-g "$3"} -r 30 -c libx264 -p preset=ultrafast -p crf=10 -x yuv444p -f "$OUT/$1.raw.mkv"
+}
+rec_stop() { kill -INT $(pgrep -f "wf-recorder .*$OUT/$1.raw.mkv") 2>/dev/null || true; sleep 2; }
+# the web version: H.264, no sound, under 3 MB (the quality goes down until it fits), and a poster frame
+encode_clip() { # name filters poster-second
+    local crf=22 size
+    while :; do
+        ffmpeg -loglevel error -y -i "$OUT/$1.src.mkv" -vf "$2,format=yuv420p" -c:v libx264 -preset slow -crf "$crf" \
+            -pix_fmt yuv420p -an -movflags +faststart "$OUT/$1.mp4"
+        size=$(stat -c %s "$OUT/$1.mp4")
+        [ "$size" -lt 2900000 ] || [ "$crf" -ge 36 ] && break
+        crf=$((crf + 2))
+    done
+    ffmpeg -loglevel error -y -ss "$3" -i "$OUT/$1.mp4" -frames:v 1 "$OUT/$1-poster.png"
+    say "out/$1.mp4 ($((size / 1024)) KB, crf $crf)"
+}
+
+# ---- scenes ----------------------------------------------------------------------------------------
+has_window() { hc clients -j | jq -e --arg t "$1" '.[] | select(.title | test($t))' >/dev/null; }
+# the panels close on a click elsewhere (they grab the focus): a click on the wiki's empty bottom left
+close_panels() { click 60 1040; park; sleep 0.5; }
+toggle() { qsc ipc call "$1" toggle >/dev/null; sleep 1.5; }
+
+# the hero: three tiled windows (the wiki, the config in Neovim, a long download that the bar follows),
+# music playing (the spectrogram in the bar)
+scene_hero() {
+    audio
+    if ! has_window '^nvim'; then
+        hc dispatch "hl.dsp.focus({ window = 'class:firefox' })" >/dev/null 2>&1 || true
+        spawn "kitty --directory \$HOME/.config/hypr nvim +55 hyprland.lua"
+        wait_for 15 has_window '^nvim'
+        sleep 1
+    fi
+    # once: a terminal next to Neovim (it stays after the download is done)
+    if ! hc clients -j | jq -e '.[] | select(.class == "kitty" and (.title | test("^nvim") | not))' >/dev/null; then
+        # the command is printed as if typed at the prompt, then run (kept in ~/Downloads, deleted by `down`)
+        mkdir -p "$HOME/Downloads"
+        printf '%s\n' 'c="hypr-progress run -- curl -LO --limit-rate 4M https://geo.mirror.pkgbuild.com/iso/latest/archlinux-x86_64.iso"' \
+            'printf "Downloads \$ %s\n" "$c"; eval "$c"; exec demo-shell' > "$ROOT/download.sh"
+        spawn "kitty --directory \$HOME/Downloads sh $ROOT/download.sh"
+        sleep 3
+    fi
+    hypr-progress list --json | jq -r '.[] | select(.state != "running") | .id' | xargs -r -n1 hypr-progress rm
+    music_on
+}
+
+# ---- the stills ------------------------------------------------------------------------------------
+shot_hero() {
+    screens 1.25; scene_hero
+    sleep 40   # the download gets somewhere
+    music_on; sleep 2; screen_shot hero
+}
+shot_mixer() { # the Stream output: three outputs, seven channels, Discord talking and the rest lowered
+    screens 2; scene_hero; close_panels
+    toggle audio; click 1093 108; park; sleep 2
+    speak; talk; sleep 1.4; panel_shot mixer
+    close_panels
+}
+shot_top2000() { screens 2; scene_hero; close_panels; toggle top2000; sleep 2; panel_shot top2000; close_panels; }
+shot_network() { screens 2; scene_hero; close_panels; toggle network; sleep 2; panel_shot network; close_panels; }
+shot_notify() {
+    screens 2; scene_hero; close_panels
+    start notify notify-send -A open=Open -A later=Later "Build finished" "hypr-spectro: 0 warnings, 3.2 s"   # it waits for a choice
+    sleep 1.5; park
+    grim -g "$(hc layers -j | jq -r '[.[] | .levels[]?[] | select(.namespace == "quickshell" and .y > 20 and .h < 400)] | max_by(.w * .h) | "\(.x),\(.y) \(.w)x\(.h)"')" "$OUT/notify.png"
+    say "out/notify.png"
+}
+shot_display() { screens 2 tv; scene_hero; close_panels; toggle display; sleep 2; panel_shot display; close_panels; }
+# last: the lock screen cannot be unlocked from here (that takes your password), only ended with `down`
+shot_lock() {
+    screens 1.25; scene_hero
+    say "waiting for the film (lock-stream.sh downloads the chunk it starts in)"
+    wait_for 300 sh -c "ls '$XDG_CACHE_HOME'/hypr-lock/chunks/*.mp4 | grep -v '/dl-'" || die "no film chunk yet (log: qs -p ~/.config/hypr/quickshell-lock log)"
+    qsl ipc call lock lock >/dev/null
+    sleep 8; screen_shot lock
+}
+
+# ---- the clips -------------------------------------------------------------------------------------
+# the System output: Discord on top; it talks, everything under it goes down, and comes back up after
+clip_duck() {
+    screens 2; scene_hero; close_panels
+    # every program at its full volume first (a restart of the shell in the middle of a duck can leave one lower)
+    local id
+    for id in $(pactl list short sink-inputs | awk '{print $1}'); do pactl set-sink-input-volume "$id" 100% || true; done
+    toggle audio; click 1020 108; park; sleep 3
+    local g; g=$(panel_geometry)
+    rec_start duck "$DESK" "$g"; sleep 1
+    sleep 1.5; speak; sleep 11
+    rec_stop duck
+    close_panels
+    ffmpeg -loglevel error -y -ss 0.5 -i "$OUT/duck.raw.mkv" -t 12 -c copy "$OUT/duck.src.mkv"
+    encode_clip duck "scale=iw/2:-2:flags=lanczos" 4
+    # the README's GIF: the same, smaller (gifski takes frames as files)
+    rm -rf "$OUT/duck-frames"; mkdir -p "$OUT/duck-frames"
+    ffmpeg -loglevel error -i "$OUT/duck.src.mkv" -vf "fps=15,scale=760:-2:flags=lanczos" "$OUT/duck-frames/%04d.png"
+    gifski --fps 15 --quality 85 -o "$OUT/duck.gif" "$OUT"/duck-frames/*.png >/dev/null
+    say "out/duck.gif ($(( $(stat -c %s "$OUT/duck.gif") / 1024 )) KB)"
+}
+
+# the Cast tab: Audio, the Stream output, Living Room TV over Chromecast; next to it the TV (the second
+# screen) showing the receiver page with its spectrogram
+clip_cast() {
+    screens 2 tv; scene_hero; close_panels
+    # where the panel and its buttons are: open it once
+    # the TV's Firefox once before: its first start on a fresh profile takes long
+    demo-tv about:blank; wait_for 40 tv_open; sleep 4; tv_close; sleep 1
+    click 1905 15; sleep 2
+    local g; g=$(panel_geometry)
+    close_panels
+    local r0 a b c; r0=$(date +%s.%N)
+    rec_start cast-desk "$DESK" "${g% *} 500x330"   # the panel grows as the choices open
+    rec_start cast-tv "$TV"; sleep 1   # both at once: the two pictures are put side by side
+    a=$(date +%s.%N)
+    click 1905 15; sleep 1.5
+    cast_click Audio; sleep 1.2
+    cast_click Stream; sleep 1.2
+    cast_click Chromecast
+    b=$(date +%s.%N)
+    wait_for 40 tv_open; c=$(date +%s.%N)   # the TV opens the page
+    sleep 10
+    rec_stop cast-desk; rec_stop cast-tv
+    cast_click Chromecast; sleep 1; close_panels   # stop the cast
+    # Side by side: the panel at its own pixels, cut off above its status line (cast.py's player log ends up
+    # there), and the TV made as tall (only ever scaled down), its right edge cut off with the name tag that the
+    # display panel puts in the corner of every screen (a real TV is not a screen of this desktop).
+    # Real time from opening the panel to just after the click, the TV loading its page twice as fast, then
+    # the page with its spectrogram.
+    local s e1 e2 e3
+    s=$(echo "$a $r0" | awk '{print $1 - $2 + 0.5}')   # once the panel has faded in
+    e1=$(echo "$b $r0" | awk '{print $1 - $2 + 0.6}')
+    e2=$(echo "$c $r0 $e1" | awk '{t = $1 - $2 + 1; print (t > $3 + 0.5 ? t : $3 + 0.5)}'); e3=$(echo "$e2" | awk '{print $1 + 9}')
+    ffmpeg -loglevel error -y -i "$OUT/cast-desk.raw.mkv" -i "$OUT/cast-tv.raw.mkv" -filter_complex \
+        "[0]crop=iw:546:0:0,pad=iw+24:546:0:0:color=0x2e3440[a];[1]crop=1600:1080:0:0,scale=-2:546:flags=lanczos[t];[a][t]hstack=inputs=2,split=3[x][y][z];
+         [x]trim=$s:$e1,setpts=PTS-STARTPTS[p1];[y]trim=$e1:$e2,setpts=(PTS-STARTPTS)/2[p2];[z]trim=$e2:$e3,setpts=PTS-STARTPTS[p3];[p1][p2][p3]concat=n=3" \
+        -c:v libx264 -crf 10 -preset ultrafast "$OUT/cast.src.mkv"
+    encode_clip cast "scale=1600:-2:flags=lanczos" 12
+}
+tv_open() { hc clients -j | jq -e '.[] | select(.class == "demo-tv")' >/dev/null; }
+tv_close() { local p; for p in $(hc clients -j | jq -r '.[] | select(.class == "demo-tv") | .pid'); do kill "$p"; done; }
+# a button of the cast section, found by its text in the panel (see CastSection.qml)
+cast_click() {
+    local g x y
+    g=$(panel_geometry); x=${g%%,*}; y=${g#*,}; y=${y%% *}
+    case "$1" in
+    Audio) click $((x + 410)) $((y + 82)) ;;
+    Stream) click $((x + 153)) $((y + 113)) ;;
+    Chromecast) click $((x + 326)) $((y + 250)) ;;
+    esac
+}
+
+# SUPER+A, "make the gaps bigger", Claude Code edits the config in the tile that opens, hypr-apply reloads it
+clip_ai() {
+    [ -n "$REAL_CLAUDE" ] || die "no claude on your PATH"
+    ln -sfn "$REAL_HOME/.claude" "$HOME/.claude"; ln -sfn "$REAL_HOME/.claude.json" "$HOME/.claude.json"
+    # the config as in the checkout, plus one line at its end for the demo only: hypr-apply reloads it, and the
+    # config's own monitor rule ("preferred") would make the headless screen 1920x1080 in the middle of the clip
+    cp "$REPO/hypr/hyprland.lua" "$HOME/.config/hypr/hyprland.lua"
+    # gaps on and small to begin with (the checkout has none until SUPER+ALT+G), so that "bigger" shows
+    sed -i -e 's/^        gaps_in     = 0,/        gaps_in     = 4,/' -e 's/^        gaps_out    = 0,/        gaps_out    = 8,/' \
+        -e 's/^local gaps_off = true/local gaps_off = false/' "$HOME/.config/hypr/hyprland.lua"
+    printf '\n-- hypr-demo: the captured screen keeps its size through reloads\nhl.monitor({ output = "%s", mode = "2560x1440@60", position = "0x0", scale = 1.25 })\nhl.monitor({ output = "WAYLAND-1", disabled = true })\n' "$DESK" >> "$HOME/.config/hypr/hyprland.lua"
+    hc reload >/dev/null; sleep 2
+    screens 1.25; scene_hero; close_panels
+    # Claude Code asks once whether to trust a folder (default: no, and it prints the full path): answered
+    # here, before the recording; a later run gets Down and Return in an empty prompt, which do nothing
+    spawn "kitty --class=dev.hypr.ai --directory \$HOME/.config/hypr claude"
+    sleep 8; wtype -k Down; sleep 0.3; wtype -k Return; sleep 4
+    local p
+    for p in $(hc clients -j | jq -r '.[] | select(.class == "dev.hypr.ai") | .pid'); do kill "$p"; done
+    sleep 1; park
+    local before; before=$(hc getoption general:gaps_out -j | jq -c .)
+    rec_start ai "$DESK"; sleep 1
+    local t0 t1 t2 t3 log=$XDG_STATE_HOME/hypr-ai/hypr-ai.log n
+    n=$(wc -c < "$log" 2>/dev/null || echo 0)
+    t0=$(date +%s.%N)
+    # what SUPER+A runs (the bind in hyprland.lua; wtype's virtual keyboard does not trigger binds)
+    sleep 1; spawn "sh -c 'p=\"\$HOME/.config/hypr/../scripts/hypr-ai\"; if [ -x \"\$p\" ]; then exec \"\$p\"; fi; exec hypr-ai'"; sleep 1.2
+    wtype -d 70 "make the gaps bigger"; sleep 0.6; wtype -k Return
+    t1=$(date +%s.%N)
+    wait_for 240 sh -c "[ \"\$(hyprctl getoption general:gaps_out -j | jq -c .)\" != '$before' ]" || die "the gaps never changed"
+    t2=$(date +%s.%N)
+    sleep 8; t3=$(date +%s.%N)   # the turn ends: hypr-apply once more and the notification
+    rec_stop ai
+    # real time up to the session starting and from just before the gaps change; the wait in between, 8x faster
+    local a b c d
+    a=$(echo "$t1 $t0" | awk '{print $1 - $2 + 4}'); b=$(echo "$t2 $t0" | awk '{print $1 - $2 - 1.5}')
+    c=$(echo "$t3 $t0" | awk '{print $1 - $2}')
+    ffmpeg -loglevel error -y -i "$OUT/ai.raw.mkv" -filter_complex \
+        "[0]trim=0:$a,setpts=PTS-STARTPTS[p1];[0]trim=$a:$b,setpts=(PTS-STARTPTS)/8[p2];[0]trim=$b:$c,setpts=PTS-STARTPTS[p3];[p1][p2][p3]concat=n=3" \
+        -c:v libx264 -crf 10 -preset ultrafast "$OUT/ai.src.mkv"
+    encode_clip ai "scale=1600:-2:flags=lanczos" 3
+    say "the session stays open in the demo; your ~/.claude holds its transcript"
+}
+
+down() {
+    local pids
+    pids=$(demo_pids)
+    [ -n "$pids" ] || { say "nothing running"; return 0; }
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
+    sleep 2
+    pids=$(demo_pids)
+    # shellcheck disable=SC2086
+    [ -z "$pids" ] || kill -9 $pids 2>/dev/null || true
+    rm -rf "$ROOT/home/Downloads"
+    say "down"
+}
+
+cmd=${1:-}
+shift || true
+case "$cmd" in
+up) up ;;
+run) demo_env; eval "$*" ;;   # a command in the demo, with hc/qsc/spawn: hypr-demo run 'hc clients'
+shot | clip)
+    demo_env; guard
+    declare -F "${cmd}_${1:-}" >/dev/null || die "no such $cmd: ${1:-} (see the top of $0)"
+    "${cmd}_$1" ;;
+all)
+    up
+    demo_env
+    for s in hero mixer top2000 network notify; do "shot_$s"; done
+    clip_duck; shot_display; clip_cast; clip_ai; shot_lock
+    "$KIT/publish.sh" "$OUT" "$REPO/docs/media"
+    say "done: $OUT" ;;
+publish) "$KIT/publish.sh" "$OUT" "$REPO/docs/media" ;;   # out/ to the page's media (docs/media)
+down) down ;;
+env)
+    demo_env
+    for v in HOME XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME HYPR_DEMO_ROOT HYPR_DEMO_TOOLS \
+        HYPR_DEMO_CLAUDE PATH DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS SHELL HYPR_LOCK_AHEAD_MIN \
+        HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY; do printf 'export %s=%q\n' "$v" "${!v:-}"; done
+    echo "unset PULSE_SERVER PIPEWIRE_REMOTE DISPLAY SSH_AUTH_SOCK" ;;
+*) sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
+esac

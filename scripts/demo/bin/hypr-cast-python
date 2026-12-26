@@ -1,0 +1,12 @@
+#!/bin/sh
+# cast.py in the demo: a made-up device list for `scan`; for the rest the real cast.py, with the hostname
+# that the player page shows set to "desk" and pychromecast replaced by the stub in ../py (it opens the
+# player page on the demo's TV screen instead of a Chromecast)
+here=$(dirname "$(readlink -f "$0")")
+if [ "$2" = scan ]; then sleep 1; exec cat "$here/../data/cast-devices.json"; fi
+export PYTHONPATH="$here/../py${PYTHONPATH:+:$PYTHONPATH}"
+exec "$HYPR_DEMO_TOOLS/bin/hypr-cast-python" -c '
+import runpy, socket, sys
+socket.gethostname = lambda: "desk"
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")' "$@"

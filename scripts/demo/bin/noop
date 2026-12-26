@@ -1,0 +1,4 @@
+#!/bin/sh
+# stands in for programs the config starts that have no place in the demo (spotify, discord,
+# bitwarden, vicinae, the caps lock led), and for pkill: hypr-apply signals every waybar of the user
+exit 0

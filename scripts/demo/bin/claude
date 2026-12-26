@@ -1,0 +1,5 @@
+#!/bin/sh
+# Claude Code in the demo (the SUPER+A clip): your own claude and your own login. The demo home links
+# .claude and .claude.json to yours (hypr-demo does that only for the ai scene), so the session is
+# real and its transcript lands in your ~/.claude like any other.
+exec "$HYPR_DEMO_CLAUDE" "$@"

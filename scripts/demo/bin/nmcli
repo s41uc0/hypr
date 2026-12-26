@@ -1,0 +1,10 @@
+#!/bin/sh
+# made-up NetworkManager for the demo: a few networks, one connected; changes are accepted and ignored
+case "$*" in
+"radio wifi") echo enabled ;;
+"-t -f NAME connection show") printf '%s\n' "Larkspur" "Larkspur 5G" "Harbour Cafe" ;;
+"-t -f IN-USE,SIGNAL,SECURITY,SSID dev wifi list --rescan no")
+    printf '%s\n' "*:86:WPA2:Larkspur" " :71:WPA2:Larkspur 5G" " :54:WPA2 WPA3:Juniper House" \
+        " :47::Harbour Cafe" " :38:WPA2:Third Floor" " :22:WPA3:Pemberton\:2" ;;
+esac
+exit 0

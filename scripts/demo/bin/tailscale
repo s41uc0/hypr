@@ -1,0 +1,13 @@
+#!/bin/sh
+# made-up Tailscale CLI for the demo (100.64.0.0/10 addresses, invented hosts)
+[ "$1 $2" = "status --json" ] || exit 0
+cat <<'EOF'
+{"BackendState": "Running",
+ "Self": {"HostName": "desk", "TailscaleIPs": ["100.71.12.4"]},
+ "Peer": {
+  "a": {"HostName": "nas", "TailscaleIPs": ["100.71.12.9"], "OS": "linux", "Online": true, "ExitNodeOption": true, "ExitNode": false},
+  "b": {"HostName": "phone", "TailscaleIPs": ["100.71.12.17"], "OS": "android", "Online": true, "ExitNodeOption": false, "ExitNode": false},
+  "c": {"HostName": "pi-garden", "TailscaleIPs": ["100.71.12.23"], "OS": "linux", "Online": true, "ExitNodeOption": true, "ExitNode": false},
+  "d": {"HostName": "laptop-old", "TailscaleIPs": ["100.71.12.30"], "OS": "windows", "Online": false, "ExitNodeOption": false, "ExitNode": false}
+ }}
+EOF

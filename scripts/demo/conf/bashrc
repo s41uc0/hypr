@@ -1,0 +1,3 @@
+# the shell of the demo's terminals: nothing personal in the prompt
+PS1='\W \$ '
+HISTFILE=/dev/null

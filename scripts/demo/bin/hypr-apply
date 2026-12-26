@@ -1,0 +1,3 @@
+#!/bin/sh
+# the checkout's hypr-apply, run on the demo's copy of the config
+exec "$HOME/.config/scripts/hypr-apply" "$@"

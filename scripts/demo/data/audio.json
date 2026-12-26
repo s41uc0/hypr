@@ -1,0 +1,28 @@
+{"v": 2, "castHidden": [], "castMuted": [], "cfg": {
+ "next": 40, "duckUnit": "pct", "duckDefault": 50,
+ "system": {"id": "system", "name": "System output", "ducking": true, "channels": [
+  {"id": 1, "kind": "app", "key": "Discord", "volume": 1, "muted": false, "duck": 0},
+  {"id": 2, "kind": "app", "key": "mpv", "volume": 1, "muted": false, "duck": 50},
+  {"id": 3, "kind": "app", "key": "Firefox", "volume": 1, "muted": false, "duck": 0},
+  {"id": 4, "kind": "app", "key": "Spotify", "volume": 1, "muted": false, "duck": 0},
+  {"id": 5, "kind": "app", "key": "SuperTuxKart", "volume": 1, "muted": false, "duck": 0}
+ ]},
+ "outputs": [
+  {"id": "o1", "name": "Stream", "ducking": true, "volume": 1, "muted": false, "channels": [
+   {"id": 10, "kind": "app", "key": "Discord", "volume": 1, "muted": false, "duck": 0},
+   {"id": 11, "kind": "mic", "key": "demo_mic", "volume": 0.85, "muted": false, "duck": 0},
+   {"id": 12, "kind": "app", "key": "mpv", "volume": 0.7, "muted": false, "duck": 50},
+   {"id": 13, "kind": "app", "key": "Firefox", "volume": 0.35, "muted": false, "duck": 50},
+   {"id": 14, "kind": "app", "key": "Spotify", "volume": 0.6, "muted": false, "duck": 60},
+   {"id": 15, "kind": "app", "key": "SuperTuxKart", "volume": 0.5, "muted": false, "duck": 40},
+   {"id": 16, "kind": "out", "key": "o2", "volume": 0.8, "muted": false, "duck": 50}
+  ]},
+  {"id": "o2", "name": "Music", "ducking": true, "volume": 1, "muted": false, "channels": [
+   {"id": 20, "kind": "app", "key": "Spotify", "volume": 1, "muted": false, "duck": 0},
+   {"id": 21, "kind": "app", "key": "mpv", "volume": 0.9, "muted": false, "duck": 50}
+  ]},
+  {"id": "o3", "name": "Call", "ducking": true, "volume": 1, "muted": false, "channels": [
+   {"id": 30, "kind": "app", "key": "Discord", "volume": 1, "muted": false, "duck": 0},
+   {"id": 31, "kind": "mic", "key": "demo_mic", "volume": 1, "muted": false, "duck": 0}
+  ]}
+ ]}}

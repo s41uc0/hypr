@@ -1,0 +1,10 @@
+#!/bin/sh
+# made-up Mullvad CLI for the demo
+case "$1 $2" in
+"status ") printf 'Connected\n    Relay:                  se-got-wg-004\n    Visible location:       Sweden, Gothenburg\n' ;;
+"relay list")
+    printf '%s\n' "Austria (at)" "	Vienna (vie) @ 48.21N, 16.37E" "Belgium (be)" "Germany (de)" "Netherlands (nl)" \
+        "Norway (no)" "Sweden (se)" "	Gothenburg (got) @ 57.71N, 11.97E" "Switzerland (ch)" "United Kingdom (gb)" ;;
+"relay get") echo "Generic constraints"; echo "    Location:               country se" ;;
+esac
+exit 0

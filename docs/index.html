@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hypr: a Hyprland desktop with a mixer, casting and a prompt</title>
+<meta name="description" content="A Hyprland desktop with its own Quickshell UI: a mixer that routes and ducks every program, casting to the TV, and SUPER+A, where Claude changes the config.">
+<meta name="theme-color" content="#2e3440">
+<link rel="preload" href="fonts/jetbrains-mono-bold.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Adwaita Sans"; src: url("fonts/adwaita-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+/* the palette of hypr/quickshell/Theme.qml, plus the mixer's yellow, green and red */
+:root {
+  --bg: #2e3440; --bg-alt: #3b4252; --line: #4c566a; --text: #d8dee9; --dim: #6c7689;
+  --bright: #ffffff; --accent: #81a1c1; --yellow: #ebcb8b; --green: #a3be8c; --red: #bf616a;
+  --deep: #242933;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --sans: "Adwaita Sans", system-ui, sans-serif;
+  --gutter: clamp(16px, 4vw, 40px);
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 var(--sans); overflow-x: clip; }
+img, video { display: block; max-width: 100%; height: auto; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: var(--bright); }
+strong { color: var(--bright); font-weight: 600; }
+code { font: .86em var(--mono); background: var(--deep); padding: .12em .4em; overflow-wrap: anywhere; }
+pre { background: var(--deep); padding: 18px 20px; overflow-x: auto; margin: 0 0 1.2em; border-left: 3px solid var(--accent); }
+pre code { padding: 0; background: none; overflow-wrap: normal; font-size: 14px; line-height: 1.6; }
+h1, h2, h3 { font-family: var(--mono); font-weight: 700; color: var(--bright); line-height: 1.15; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: clamp(24px, 3.4vw, 34px); }
+h3 { font-size: 19px; margin-bottom: .5em; }
+p { margin: 0 0 1em; }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+.skip { position: absolute; left: -9999px; top: 8px; background: var(--yellow); color: var(--bg); padding: 8px 14px; font: 700 15px var(--mono); z-index: 20; }
+.skip:focus { left: 8px; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 var(--gutter); }
+
+/* header and hero */
+header { padding: clamp(28px, 6vw, 64px) 0 clamp(20px, 3vw, 32px); }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 28px; justify-content: space-between; }
+h1 { font-size: clamp(52px, 10vw, 104px); letter-spacing: -.05em; }
+.top nav { font: 15px var(--mono); display: flex; gap: 18px; flex-wrap: wrap; }
+.lead { font-size: clamp(19px, 2.3vw, 24px); line-height: 1.45; max-width: 36em; margin: 14px 0 0; color: var(--text); }
+.hero a { display: block; }
+.hero img { width: 100%; border: 1px solid var(--line); }
+.hero figcaption, figcaption { font-size: 14px; line-height: 1.5; margin-top: 10px; color: var(--text); opacity: .85; }
+kbd { font: 700 .86em var(--mono); color: var(--yellow); }
+
+/* the row of small panels under the hero */
+.also { display: grid; gap: 28px; grid-template-columns: 1fr; margin-top: 36px; align-items: start; }
+@media (min-width: 760px) { .also { grid-template-columns: 1fr 1.35fr 0.75fr; } }
+.also figure { margin: 0; }
+.also img { border: 1px solid var(--line); }
+
+/* sections: one capture, the text beside it */
+section { padding: clamp(48px, 8vw, 96px) 0 0; }
+.sec-head { margin-bottom: 22px; }
+.pair { display: grid; gap: 22px 44px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1040px) { .pair { grid-template-columns: minmax(0, 2.1fr) minmax(17rem, 1fr); } }
+.pair figure { margin: 0; }
+.pair .txt p:last-child { margin-bottom: 0; }
+
+/* clips */
+.clip { position: relative; }
+.clip video, .swap img, .swap video { width: 100%; border: 1px solid var(--line); background: var(--deep); }
+.pp { position: absolute; right: 10px; top: 10px; }
+button { font: 700 14px var(--mono); min-height: 44px; padding: 0 16px; border: 1px solid var(--accent); background: var(--bg-alt); color: var(--bright); cursor: pointer; }
+button:hover { background: var(--line); }
+.pp { min-height: 36px; padding: 0 12px; font-size: 13px; background: rgba(46, 52, 64, .88); }
+.act { background: var(--yellow); border-color: var(--yellow); color: var(--bg); margin-top: 6px; }
+.act:hover { background: #f0d7a3; }
+.act[aria-pressed="true"] { background: var(--bg-alt); color: var(--yellow); }
+.swap video[hidden], .swap a[hidden] { display: none; }
+.also a, .pair figure > a, .small-pair figure a { display: block; }
+
+/* things nobody else asked for */
+.silly { display: grid; gap: clamp(48px, 7vw, 80px); margin-top: 8px; }
+.lock-ctl { background: var(--deep); padding: 16px 18px 18px; border: 1px solid var(--line); border-top: 0; }
+.lock-ctl label { display: block; font-size: 16px; }
+.lock-ctl input { width: 100%; height: 44px; margin: 4px 0 2px; accent-color: var(--accent); }
+#out, #eta { font-family: var(--mono); color: var(--yellow); font-size: 15px; }
+.small-pair { display: grid; gap: 22px 44px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 760px) { .small-pair { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); } }
+.small-pair img { border-radius: 8px; }
+.plain { max-width: 46em; }
+
+/* install and questions */
+.cols { display: grid; gap: 0 44px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1040px) { .cols { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); } }
+dl { margin: 0; }
+dt { font: 700 17px var(--mono); color: var(--bright); margin-top: 1.4em; }
+dt:first-child { margin-top: 0; }
+dd { margin: .35em 0 0; }
+.snowrow { margin-top: 12px; }
+footer { margin-top: clamp(64px, 9vw, 110px); padding: 28px 0 40px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.6; }
+footer p { max-width: 62em; }
+
+#snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="wrap">
+  <div class="top">
+    <h1>hypr</h1>
+    <nav aria-label="Sections">
+      <a href="#mixer">mixer</a><a href="#cast">cast</a><a href="#ask">SUPER+A</a><a href="#install">install</a><a href="https://github.com/s41uc0/hypr">source</a>
+    </nav>
+  </div>
+  <p class="lead">A <a href="https://hypr.land">Hyprland</a> desktop with its own <a href="https://quickshell.org">Quickshell</a> UI: a mixer that routes and ducks every program, casting to the TV, and a key that lets Claude change the config.</p>
+</header>
+
+<main id="main">
+<div class="wrap">
+  <figure class="hero" style="margin:0">
+    <a href="media/hero-2560.webp" aria-label="The whole desktop, full size">
+      <picture>
+        <source type="image/avif" srcset="media/hero-960.avif 960w, media/hero-1600.avif 1600w, media/hero-2560.avif 2560w" sizes="(min-width: 1320px) 1280px, calc(100vw - 2 * clamp(16px, 4vw, 40px))">
+        <source type="image/webp" srcset="media/hero-960.webp 960w, media/hero-1600.webp 1600w, media/hero-2560.webp 2560w" sizes="(min-width: 1320px) 1280px, calc(100vw - 2 * clamp(16px, 4vw, 40px))">
+        <img src="media/hero-1600.webp" width="2560" height="1440" fetchpriority="high"
+             alt="The whole desktop at 2560 by 1440: three tiled windows without gaps, the Hyprland wiki in Firefox on the left, hyprland.lua in Neovim top right and a download in a terminal bottom right. Along the top the bar shows the workspace with the Firefox icon, the clock, the Top 2000 number, the download at its percentage, the volume and the network, with a coloured spectrogram of the music running through its background.">
+      </picture>
+    </a>
+    <figcaption>Music is playing, so a spectrogram of it runs behind the bar's text. The bar item next to the volume follows the download in the terminal.</figcaption>
+  </figure>
+
+  <div class="also">
+    <figure>
+      <a href="media/notify.webp"><img src="media/notify.webp" width="680" height="204" loading="lazy" alt="A notification card: Build finished, hypr-spectro: 0 warnings, 3.2 s, with the buttons Open and Later."></a>
+      <figcaption>Notifications with their action buttons, and a notification centre on <kbd>SUPER+N</kbd>.</figcaption>
+    </figure>
+    <figure>
+      <a href="media/network.webp"><img src="media/network.webp" width="2160" height="760" loading="lazy" alt="The network panel in three columns: Wi-Fi networks with one connected, Mullvad connected to a Swedish relay with a list of countries, and Tailscale up with three of four peers online and their addresses."></a>
+      <figcaption>Wi-Fi, Mullvad and Tailscale in one panel (<kbd>SUPER+SHIFT+N</kbd>). Every name and address in it is made up.</figcaption>
+    </figure>
+    <figure>
+      <a href="media/display.webp"><img src="media/display.webp" width="1000" height="1188" loading="lazy" alt="The display panel: a map of two screens side by side, and per screen its mode, scale, place, rotate, mirror and only buttons."></a>
+      <figcaption>Screens: on and off, mode, scale, order, mirror, remembered per set of screens (<kbd>SUPER+D</kbd>).</figcaption>
+    </figure>
+  </div>
+
+  <section id="mixer" aria-labelledby="mixer-h">
+    <div class="sec-head"><h2 id="mixer-h">A mixer that routes and ducks every program</h2></div>
+    <div class="pair">
+      <figure class="swap" id="mix">
+        <a id="mix-link" href="media/mixer-1880.webp"><img id="mix-still" src="media/mixer-940.webp" srcset="media/mixer-940.webp 940w, media/mixer-1880.webp 1880w" sizes="(min-width: 1040px) 860px, 100vw" width="1880" height="1106" loading="lazy"
+             alt="The mixer on its Stream output. Tabs for System, Stream, Music and Call. Seven channels in order: Discord, a USB microphone, mpv playing Funkorama, Firefox playing rain, Spotify, SuperTuxKart and the Music output. Discord is talking, so every channel below it shows how much it is lowered right now."></a>
+        <video id="mix-clip" hidden muted playsinline preload="none" width="940" height="470" poster="media/duck-poster.webp"
+               aria-label="The System output: Discord starts talking, the music in mpv goes down by half, and comes back up after Discord stops.">
+          <source src="media/duck.mp4" type="video/mp4">
+        </video>
+        <figcaption id="mix-cap">The Stream output: three outputs you added, a microphone, an output inside an output, and Discord talking while the channels under it that duck are lowered.</figcaption>
+      </figure>
+      <div class="txt">
+        <p>The System output plays on the device you pick, and every program joins it on its own. Add an output and you get a speaker and a microphone with that name, filled with apps, microphones and other outputs, each with its own volume. The order is the priority: a channel can lower itself, by a percentage you type, while anything above it plays.</p>
+        <button class="act" id="talk" type="button" aria-pressed="false" aria-controls="mix">Say something on Discord</button>
+        <p class="sr" id="talk-say" aria-live="polite" style="position:absolute;left:-9999px"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="cast" aria-labelledby="cast-h">
+    <div class="sec-head"><h2 id="cast-h">Cast any output or screen to the TV</h2></div>
+    <div class="pair">
+      <figure class="clip">
+        <video muted loop playsinline preload="none" width="1600" height="426" poster="media/cast-poster.webp"
+               aria-label="On the left the Cast tab: Audio is picked, then the Stream output, then Chromecast on Living Room TV. On the right the TV opens the receiver page: the track Funkorama by Kevin MacLeod with its cover, and the spectrogram of the music filling the screen.">
+          <source src="media/cast.mp4" type="video/mp4">
+        </video>
+        <button class="pp" type="button">play</button>
+        <figcaption>The Cast tab on the left, the TV on the right. The wait for the TV to load its page runs at double speed.</figcaption>
+      </figure>
+      <div class="txt">
+        <p>The Cast tab sends audio from the System output or any mixer output, a screen, or a new virtual screen to Chromecast, AirPlay or DLNA. On a Chromecast it opens its own receiver page, which plays the sound the moment it arrives and draws the bar's spectrogram at the TV's resolution. The stream is served on port 8080, and only the device being cast to may fetch it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="ask" aria-labelledby="ask-h">
+    <div class="sec-head"><h2 id="ask-h">Press SUPER+A and say what should change</h2></div>
+    <div class="pair">
+      <figure class="clip">
+        <video muted loop playsinline preload="none" width="1600" height="900" poster="media/ai-poster.webp"
+               aria-label="SUPER+A opens a prompt box, make the gaps bigger is typed, a terminal tile opens with Claude Code editing hyprland.lua, and the gaps between the windows grow.">
+          <source src="media/ai.mp4" type="video/mp4">
+        </video>
+        <button class="pp" type="button">play</button>
+        <figcaption>"make the gaps bigger". The wait while Claude works is sped up.</figcaption>
+      </figure>
+      <div class="txt">
+        <p>SUPER+A asks what should change, then opens Claude Code in a tiled terminal with the config as its working directory. When a turn ends, the config is checked with <code>Hyprland --verify-config</code>, reloaded, and put back if it fails, so a bad edit doesn't stay. The session stays open, so you can keep asking.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="silly" aria-labelledby="silly-h">
+    <div class="sec-head"><h2 id="silly-h">Things nobody else asked for</h2></div>
+    <div class="silly">
+      <div class="pair">
+        <figure>
+          <a href="media/lock-2560.webp"><img src="media/lock-1280.webp" srcset="media/lock-1280.webp 1280w, media/lock-2560.webp 2560w" sizes="(min-width: 1040px) 860px, 100vw" width="2560" height="1440" loading="lazy"
+               alt="The lock screen: a frame of the film Logistics full screen, a thin progress bar along the top with the percentage watched and an estimated finish date, the time and date top right, and a faint password field at the bottom."></a>
+          <div class="lock-ctl">
+            <label for="hours">Screen locked for <strong id="hv">1 hour</strong> a day</label>
+            <input id="hours" type="range" min="0.5" max="24" step="0.5" value="1" aria-describedby="out">
+            <div><span id="eta"></span> <span id="out" aria-live="polite"></span></div>
+          </div>
+        </figure>
+        <div class="txt">
+          <h3>A lock screen with an ETA</h3>
+          <p>It plays <a href="https://en.wikipedia.org/wiki/Logistics_(film)">Logistics</a>, a film that follows a pedometer from a shop in Stockholm back to the factory in China where it was made, in real time: about 843 hours on YouTube. It picks up where it stopped, a bar along the top shows how far you are, and the ETA comes from how long you lock your screen per day. It runs in its own process, so a crash of the shell can't let anyone in to skip ahead.</p>
+        </div>
+      </div>
+
+      <div class="small-pair">
+        <figure style="margin:0">
+          <a href="media/top2000.webp"><img src="media/top2000.webp" width="640" height="542" loading="lazy"
+               alt="The Top 2000 panel, dark with a red border and snowflakes: number 1593, No Mercy by Racoon, the DJ on air now and the four slots after it, a play button and a video button."></a>
+        </figure>
+        <div class="txt plain">
+          <h3>A Top 2000 button</h3>
+          <p>The Dutch <a href="https://www.nporadio2.nl/top2000">NPO Radio 2 Top 2000</a> is on air for about one week a year, and it has a permanent place in the bar: the song and its place in the list, the DJ and who is on next, the studio video in a floating window, and Last.fm scrobbling. The audio and video streams were measured and matched in loudness. The panel has falling snow.</p>
+        </div>
+      </div>
+
+      <div class="plain">
+        <h3>The spectrogram, twice</h3>
+        <p>While music plays, a live spectrogram runs behind the bar's text, drawn by a small Wayland client in C. Then the TV needed one too, so there is a second one in numpy.</p>
+        <h3 style="margin-top:1.4em">A Caps Lock key with a job</h3>
+        <p>It opens the launcher, and its light stays on while the launcher is open.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" aria-labelledby="install-h">
+    <div class="cols">
+      <div>
+        <div class="sec-head"><h2 id="install-h">Install</h2></div>
+        <p>Add the flake and install <code>hypr-session</code>, which carries everything the config calls, Hyprland and Quickshell included:</p>
+<pre><code>inputs.hypr.url = "github:s41uc0/hypr";
+# ...
+environment.systemPackages =
+  let p = inputs.hypr.lib.packagesFor { inherit pkgs; hyprland = config.programs.hyprland.package; };
+  in [ p.hypr-session ];</code></pre>
+        <p>Then link the config, so the edits land in your checkout:</p>
+<pre><code>git clone https://github.com/s41uc0/hypr ~/Projects/hypr
+ln -sfn ~/Projects/hypr/hypr ~/.config/hypr</code></pre>
+        <p>Requires Hyprland 0.57 or newer (the config is Lua). SUPER+A also needs <code>claude</code> (Claude Code, logged in); <code>fuzzel</code> is its fallback when the shell is down. Quickshell 0.3.2 has no hot reload: run <code>hypr-apply</code> after editing QML. <kbd>SUPER+CTRL+ALT+H</kbd> lists every keybinding, and <code>CLAUDE.md</code> documents every component, for Claude and for the curious.</p>
+      </div>
+      <div id="questions">
+        <div class="sec-head"><h2>Questions</h2></div>
+        <dl>
+          <dt>Is this overengineered?</dt>
+          <dd>Overengineering is complexity nobody asked for. I asked for all of it.</dd>
+          <dt>Why does the lock screen need an ETA?</dt>
+          <dd>How else would you know when it's done?</dd>
+          <dt>Will it work on my machine?</dt>
+          <dd>It works on mine. Casting depends on the TV: AirPlay needs pairing once, and Sony TVs currently fail at it. Something broken? Press SUPER+A and complain.</dd>
+          <dt>Can the snow be turned off?</dt>
+          <dd>No.
+            <div class="snowrow"><button id="off" type="button">Turn off the snow</button></div>
+          </dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/s41uc0/hypr">github.com/s41uc0/hypr</a></p>
+    <p>The screenshots and clips come from <code>scripts/hypr-demo</code>: a nested demo session with its own home, audio and D-Bus, and made-up networks and devices. In the mixer, Discord, Spotify and SuperTuxKart are test streams under those names; mpv and Firefox are real. The Top 2000 panel shows what was on air when it was taken.</p>
+    <p>Music: "Funkorama", "Pixelland" and "Hyperfun" by Kevin MacLeod (<a href="https://incompetech.com">incompetech.com</a>), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Wallpaper: <a href="https://commons.wikimedia.org/wiki/File:Twilight_December_30,_2016.jpg">"Twilight December 30, 2016"</a> by diego_torres, CC0, via Wikimedia Commons. Fonts: JetBrains Mono and Adwaita Sans, <a href="fonts/LICENSE.md">SIL Open Font License</a>.</p>
+  </div>
+</footer>
+
+<canvas id="snow" aria-hidden="true"></canvas>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // clips: play while at least half of them is on screen (never on their own with reduced motion); the
+  // button pauses and plays, and a clip that was paused by hand stays paused
+  for (const fig of document.querySelectorAll(".clip")) {
+    const v = fig.querySelector("video"), b = fig.querySelector(".pp");
+    let byHand = still, seen = false;
+    const label = () => { b.textContent = v.paused ? "play" : "pause"; b.setAttribute("aria-label", (v.paused ? "Play" : "Pause") + " the clip"); };
+    v.addEventListener("play", label); v.addEventListener("pause", label); label();
+    b.addEventListener("click", () => { if (v.paused) { byHand = false; v.play().catch(() => {}); } else { byHand = true; v.pause(); } });
+    new IntersectionObserver(es => {
+      for (const e of es) {
+        seen = e.isIntersecting;
+        if (seen && !byHand) v.play().catch(() => {});
+        else if (!seen) v.pause();
+      }
+    }, { threshold: 0.5 }).observe(v);
+  }
+
+  // the ducking: the button swaps the still for the clip of the System output and plays it once
+  const link = $("mix-link"), clip = $("mix-clip"), talk = $("talk"), cap = $("mix-cap"), say = $("talk-say");
+  const capStill = cap.textContent;
+  const back = () => {
+    clip.pause(); clip.hidden = true; link.hidden = false;
+    talk.textContent = "Say something on Discord"; talk.setAttribute("aria-pressed", "false"); cap.textContent = capStill;
+  };
+  talk.addEventListener("click", () => {
+    if (!clip.hidden) { back(); return; }
+    link.hidden = true; clip.hidden = false; clip.currentTime = 0;
+    talk.textContent = '"can you hear me?"'; talk.setAttribute("aria-pressed", "true");
+    cap.textContent = "The System output: Discord talks, mpv goes down by half while it does, and comes back up after.";
+    say.textContent = "Discord talks, the music goes down, and comes back up.";
+    clip.play().catch(back);
+  });
+  clip.addEventListener("ended", back);
+
+  // the lock screen's ETA: about 843 hours of film at the hours a day you keep it locked
+  const h = $("hours");
+  const eta = () => {
+    const v = +h.value, days = 843 / v, d = new Date(Date.now() + days * 864e5);
+    $("hv").textContent = v + (v === 1 ? " hour" : " hours");
+    $("eta").textContent = "eta " + d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) + ".";
+    $("out").textContent = v === 24 ? "35 days straight. Please go outside."
+      : days > 365 ? "That is " + (days / 365.25).toFixed(1) + " years of locking your screen."
+      : "That is " + Math.ceil(days) + " days. Do you ever unlock it?";
+  };
+  h.addEventListener("input", eta); eta();
+
+  // the snow, which cannot be turned off
+  const c = $("snow"), x = c.getContext("2d");
+  let fl = [], W = 0, H = 0, tries = 0;
+  const add = n => { for (let i = 0; i < n; i++) fl.push({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 2.2, s: .03 + Math.random() * .05, p: Math.random() * 6 }); };
+  const draw = dt => {
+    x.clearRect(0, 0, W, H); x.fillStyle = "rgba(236, 239, 244, .6)"; x.beginPath();
+    for (const f of fl) {
+      f.y += f.s * dt; f.p += dt;
+      if (f.y > 1.01) { f.y = -.01; f.x = Math.random(); }
+      const a = f.x * W + Math.sin(f.p) * 9, b = f.y * H;
+      x.moveTo(a + f.r, b); x.arc(a, b, f.r, 0, 7);
+    }
+    x.fill();
+  };
+  const size = () => { const r = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; c.width = W * r; c.height = H * r; x.setTransform(r, 0, 0, r, 0, 0); if (still) draw(0); };
+  const said = ["Turn off the snow", "That made it worse", "Still no", "You are only encouraging it", "Fine, have a blizzard"];
+  $("off").addEventListener("click", () => { tries++; if (fl.length < 700) add(110); $("off").textContent = said[Math.min(tries, 4)]; if (still) draw(0); });
+  add(70); size(); addEventListener("resize", size);
+  let last = 0;
+  const loop = t => { draw(Math.min(.05, (t - last) / 1000)); last = t; requestAnimationFrame(loop); };
+  if (!still) requestAnimationFrame(t => { last = t; loop(t); });
+})();
+</script>
+</body>
+</html>

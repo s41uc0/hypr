@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""demo-feed FILE [--trigger]: endless 48 kHz s16le stereo on stdout, paced in real time, for pacat.
+FILE (raw, same format) loops; with --trigger it is silence until SIGUSR1, then FILE plays once (a voice
+that starts talking when the clip wants it to)."""
+import signal, sys, time
+
+data = open(sys.argv[1], "rb").read()
+trigger = "--trigger" in sys.argv
+STEP = 48000 * 4 // 50            # 20 ms
+queue = bytearray()
+signal.signal(signal.SIGUSR1, lambda *a: queue.extend(data))
+out, pos, n, t0 = sys.stdout.buffer, 0, 0, time.monotonic()
+while True:
+    if trigger:
+        chunk = bytes(queue[:STEP]); del queue[:STEP]
+        chunk += bytes(STEP - len(chunk))
+    else:
+        chunk = data[pos:pos + STEP]; pos += STEP
+        if len(chunk) < STEP:
+            pos = STEP - len(chunk); chunk += data[:pos]
+    out.write(chunk); out.flush()
+    n += 1
+    wait = t0 + n * 0.02 - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)

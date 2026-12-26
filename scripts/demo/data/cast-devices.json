@@ -1,0 +1,6 @@
+[
+ {"kind": "dlna", "name": "Bedroom TV", "addr": "192.0.2.40", "port": 0, "video": true, "control": "http://192.0.2.40:9197/upnp/control/AVTransport1"},
+ {"kind": "airplay", "name": "Kitchen", "addr": "192.0.2.34", "port": 7000, "video": false, "paired": true},
+ {"kind": "chromecast", "name": "Living Room TV", "addr": "127.0.0.1", "port": 8009, "video": true},
+ {"kind": "airplay", "name": "Living Room TV", "addr": "192.0.2.21", "port": 7000, "video": true, "paired": false}
+]
