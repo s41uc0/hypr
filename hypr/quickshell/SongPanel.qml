@@ -14,7 +14,13 @@ Scope {
     property bool open: false
     property var result: null
 
-    property var channels: []    // [[node name, label]]
+    // the mixer's channels: System output and its outputs, under the names they have there
+    readonly property var channels: [AudioState.cfg.system].concat(AudioState.cfg.outputs)
+        .map(o => [o.id === "system" ? "system" : "hypr_out_" + o.id, o.name])
+    // the one chosen for automatic; until one is picked, the channel called Music
+    readonly property string channel: saved.channel !== "" ? saved.channel
+        : (channels.find(c => c[1].toLowerCase() === "music") || [""])[0]
+    onChannelChanged: restartAuto()
 
     SongRecognizer { id: rec; onDone: r => root.result = r }
 
@@ -27,13 +33,13 @@ Scope {
         JsonAdapter {
             id: saved
             property bool auto: false
-            property string channel: ""    // node name; chosen below, "Music" when there is one
+            property string channel: ""    // "system" or a mixer output's node name
         }
     }
 
     SongRecognizer {
         id: autoRec
-        source: "sink:" + saved.channel
+        source: root.channel === "system" ? "speakers" : "sink:" + root.channel
         onDone: r => {
             if (!saved.auto) return
             // silence or talk keeps the last song on screen
@@ -43,31 +49,10 @@ Scope {
         }
     }
     Timer { id: again; onTriggered: root.autoListen() }
-    function autoListen() { if (saved.auto && saved.channel !== "") autoRec.listen() }
+    function autoListen() { if (saved.auto && channel !== "") autoRec.listen() }
     function restartAuto() { again.stop(); autoRec.stop(); Qt.callLater(autoListen) }
     function setAuto(on) { saved.auto = on; restartAuto() }
     Component.onCompleted: autoListen()
-
-    Process {
-        id: list
-        running: true
-        command: ["python3", Quickshell.shellPath("song.py"), "channels"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try { root.channels = JSON.parse(text) } catch (e) { return }
-                if (saved.channel !== "") return
-                const music = root.channels.find(c => c[1].toLowerCase() === "music")
-                if (music) { saved.channel = music[0]; root.autoListen() }
-            }
-        }
-    }
-    onOpenChanged: if (open) list.running = true
-    function listen(source) {
-        if (rec.busy) return
-        rec.source = source
-        result = null
-        rec.listen()
-    }
 
     IpcHandler {
         target: "song"
@@ -154,19 +139,19 @@ Scope {
                 Text {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: saved.channel === "" ? "pick the only channel automatic may listen to:" : "automatic listens only to:"
+                    text: root.channel === "" ? "pick the only channel automatic may listen to:" : "automatic listens only to:"
                     color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
                 }
                 Repeater {
                     model: root.channels
                     delegate: Text {
                         required property var modelData
-                        readonly property bool chosen: saved.channel === modelData[0]
+                        readonly property bool chosen: root.channel === modelData[0]
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: (chosen ? "●  " : "○  ") + modelData[1]
                         color: chosen ? Theme.bright : Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
-                        MouseArea { anchors.fill: parent; onClicked: { saved.channel = modelData[0]; root.restartAuto() } }
+                        MouseArea { anchors.fill: parent; onClicked: saved.channel = modelData[0] }
                     }
                 }
             }
