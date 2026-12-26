@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 
-// NPO Radio 2 Top 2000: the song on air and its number (polled from nporadio2.nl/api/tracks),
+// NPO Radio 2 Top 2000: the song on air and its number (recognised from the stream),
 // and a native player (mpv on the radio stream) that the bar item toggles with a click.
 Item {
     id: root
@@ -22,18 +22,6 @@ Item {
     SystemClock { id: clock; precision: SystemClock.Minutes }
 
     function hhmm(v) { const d = new Date(v); return isNaN(d) ? "" : Qt.formatTime(d, "HH:mm") }
-
-    // the list position, wherever the feed keeps it: any key like position / rank / nummer / top2000, also nested
-    function find(o, depth) {
-        for (const k in o) {
-            const v = o[k]
-            if (/position|rank|nummer|number|^nr$|top.?2000/i.test(k) && (typeof v === "number" || /^\d+$/.test(String(v)))) return String(v)
-        }
-        if (depth < 2) for (const k in o) {
-            if (o[k] && typeof o[k] === "object") { const r = find(o[k], depth + 1); if (r !== "") return r }
-        }
-        return ""
-    }
 
     // Last.fm scrobbling (lastfm.sh; one time setup: run `quickshell/lastfm.sh auth`): "now playing" when a song starts
     // while the player runs, a scrobble once it has been listened to for 45s (or the player starts mid-song and stays on)
@@ -62,37 +50,26 @@ Item {
     function toggle() { playing = !playing; if (!playing) video = false }
     function toggleVideo() { video = !video; if (video) playing = true }
 
-    function pick(o, keys) {
-        for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== "") return String(o[k])
-        return ""
-    }
-
-    Process {
-        id: fetch
-        command: ["curl", "-s", "-m", "8", "https://www.nporadio2.nl/api/tracks"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const j = JSON.parse(text)
-                    let list = Array.isArray(j) ? j : (j.data || j.tracks || [])
-                    if (!list.length) return
-                    list = list.slice().sort((a, b) => String(b.startdatetime || "").localeCompare(String(a.startdatetime || "")))
-                    const t = list[0]
-                    // NPO's feed can freeze for an hour: a song that ended long ago is not the one on air
-                    const left = Date.parse(t.enddatetime) - Date.now()
-                    // next look 10s before this song ends, then every 10s until the next one shows up; a frozen feed once a minute
-                    poll.interval = left < -15 * 60000 ? 60000 : left > 20000 ? left - 10000 : 10000
-                    if (left < -15 * 60000) { root.artist = root.title = root.number = ""; return }
-                    root.artist = root.pick(t, ["artist", "artistName"])
-                    // the feed puts the list position in the title: "#1684: Nightporter (Albumversie)"
-                    const title = root.pick(t, ["title", "name"])
-                    const m = /^#(\d+):\s*(.*)$/.exec(title)
-                    root.title = m ? m[2] : title
-                    root.number = m ? m[1] : root.find(t, 0)
-                } catch (e) { poll.interval = 15000 }
+    // the song comes from listening to the stream ourselves (song.py), not from NPO's track feed, which can freeze.
+    // It says how much of the song is left, so the next listen is just after that; at most 150s ahead, as the radio
+    // cuts songs short, and every 30s while nothing is recognised (talk, news)
+    property int misses: 0
+    SongRecognizer {
+        id: song
+        source: "https://icecast.omroep.nl/radio2-bb-mp3"
+        onDone: r => {
+            if (r.found) {
+                root.misses = 0
+                root.artist = r.artist; root.title = r.title; root.number = r.number
+                again.interval = 1000 * Math.max(20, Math.min(150, r.duration ? r.left + 8 : 60))
+            } else {
+                if (++root.misses >= 6) root.artist = root.title = root.number = ""
+                again.interval = 30000
             }
+            if (root.active) again.restart()
         }
     }
+    Timer { id: again; onTriggered: song.listen() }
     Process {
         id: fetchShow
         command: ["curl", "-s", "-m", "8", "https://www.nporadio2.nl/api/broadcasts"]
@@ -116,21 +93,15 @@ Item {
             }
         }
     }
-    // only poll while there is something to show it in: in season, or while the player runs
+    // only listen and poll while there is something to show it in: in season, or while the player runs
     readonly property bool active: season || playing
-    onActiveChanged: if (active) fetch.running = true
-    Component.onCompleted: if (active) fetch.running = true
-    // no triggeredOnStart: every change of the interval would fire it again at once
-    Timer {
-        id: poll
-        interval: 15000; running: root.active; repeat: true
-        onTriggered: fetch.running = true
-    }
+    onActiveChanged: if (active) song.listen(); else again.stop()
+    Component.onCompleted: if (active) song.listen()
     Timer {
         interval: 60000; running: root.active; repeat: true; triggeredOnStart: true
         onTriggered: fetchShow.running = true
     }
-    onOpenChanged: if (open) { fetch.running = true; fetchShow.running = true }
+    onOpenChanged: if (open) fetchShow.running = true
 
     // audio only, or the visual radio in its own window; closing the window falls back to audio
     Process {

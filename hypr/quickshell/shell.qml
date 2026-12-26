@@ -17,6 +17,7 @@ ShellRoot {
     ProgressPanel {}
     CalendarPanel {}
     Top2000Panel {}
+    SongPanel {}
     DisplayPanel {}
     CastPanel {}
     DesktopStats {}

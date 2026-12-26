@@ -29,6 +29,8 @@ singleton ScreenContent ScreenContent.qml
 DisplayPanel DisplayPanel.qml
 singleton Top2000State Top2000State.qml
 Top2000Panel Top2000Panel.qml
+SongRecognizer SongRecognizer.qml
+SongPanel SongPanel.qml
 singleton ProgressState ProgressState.qml
 ProgressPanel ProgressPanel.qml
 singleton CastState CastState.qml
