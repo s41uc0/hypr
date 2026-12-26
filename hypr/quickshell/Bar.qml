@@ -331,8 +331,10 @@ Variants {
 
             // the song recogniser; lit while it is open or listening on its own
             Stat {
-                text: "♪"
-                color: SongState.open || SongState.auto ? Theme.bright : Theme.dim
+                text: SongState.now !== "" ? "♪  " + SongState.now : "♪"
+                elide: Text.ElideRight
+                Layout.maximumWidth: 300
+                color: SongState.now !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim
                 font.pixelSize: 18
                 opacity: 0.8
                 MouseArea {
