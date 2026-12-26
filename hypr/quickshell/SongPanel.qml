@@ -33,6 +33,12 @@ Scope {
         }
     }
 
+    function listen(source) {
+        if (rec.busy) return
+        rec.source = source
+        result = null
+        rec.listen()
+    }
     function put(title, artist, cover) {
         SongState.title = title
         SongState.artist = artist
