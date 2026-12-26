@@ -93,9 +93,12 @@ settings=$(jq -nc --arg self "$SELF" '{
     Stop: [{hooks: [{type: "command", command: ($self + " --hook stop")}]}]
   }}')
 
+# the API references (Hyprland's share/hypr, Quickshell's QML types) are readable through Read rules (they cover
+# Grep and Glob too), not --add-dir: an added directory asks to be trusted, and a store path is new with every rebuild
 exec claude "$text" \
-  --model "$MODEL" --add-dir "$HSHARE" --add-dir "$QSQML" \
+  --model "$MODEL" \
   --append-system-prompt "$SYS" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "WebFetch" "Bash(hypr-apply:*)" "Bash(hypr-progress:*)" "Bash(hyprctl:*)" "Bash(Hyprland --verify-config:*)" \
+    "Read(/$HSHARE/**)" "Read(/$QSQML/**)" \
   --settings "$settings"
