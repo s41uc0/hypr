@@ -1,11 +1,12 @@
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Services.Pipewire
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
 
-// The song recogniser as a small applet of its own: the note in the bar, or
+// The song recogniser as a small applet of its own: the note in the bar (click scans, right click opens this), or
 // `qs ipc call song toggle` (or `song listen speakers|mic` to start right away, `song auto true|false`).
 // It listens only when asked. With "automatic" on it also listens by itself, but to the one chosen
 // channel and nothing else (kept in the state dir, song.json).
@@ -19,22 +20,30 @@ Scope {
     // the one chosen for automatic; until one is picked, the channel called Music
     readonly property string channel: saved.channel !== "" ? saved.channel
         : (channels.find(c => c[1].toLowerCase() === "music") || [""])[0]
-    onChannelChanged: restartAuto()
+    onSourceChanged: restartAuto()
 
     Binding { target: SongState; property: "auto"; value: saved.auto }
 
-    SongRecognizer { id: rec; onDone: r => { root.result = r; root.show(r) } }
-
-    // the bar shows a recognised song until it should be over
-    function show(r) {
-        if (!r.found) return
-        SongState.title = r.title
-        SongState.artist = r.artist
-        SongState.cover = r.cover || ""
-        over.interval = 1000 * (r.duration ? r.left + 15 : 180)
-        over.restart()
+    SongRecognizer {
+        id: rec
+        onDone: r => {
+            root.result = r
+            if (r.found) { root.show(r); over.restart() }
+            else SongState.nothing()
+        }
     }
-    Timer { id: over; onTriggered: SongState.title = "" }
+
+    function put(title, artist, cover) {
+        SongState.title = title
+        SongState.artist = artist
+        SongState.cover = cover
+    }
+    function show(r) { if (r.found) put(r.title, r.artist, r.cover || "") }
+    // without automatic nothing tells when the song is over: a scanned one stays in the bar for a minute
+    Timer { id: over; interval: 60000; onTriggered: if (!saved.auto) root.put("", "", "") }
+
+    Binding { target: SongState; property: "scanning"; value: rec.busy || autoRec.busy }
+    Connections { target: SongState; function onScan() { root.listen("speakers") } }
 
     FileView {
         id: file
@@ -49,24 +58,71 @@ Scope {
         }
     }
 
+    // ---- automatic --------------------------------------------------------------------------------------
+    // the programs that feed the chosen channel (through the mixer's loopbacks and monitors)
+    function feeders(node, seen) {
+        let out = []
+        if (!node || seen[node.name]) return out
+        seen[node.name] = true
+        for (const g of Pipewire.linkGroups.values) {
+            const from = g.source
+            if (!from || !g.target || g.target.id !== node.id) continue
+            if (from.name.startsWith("output.hypr-")) out = out.concat(feeders(AudioState.byName["input." + from.name.slice(7)], seen))
+            else if (AudioState.playbacks.some(n => n.id === from.id)) out.push(AudioState.appName(from))
+            else if (from.isSink) out = out.concat(feeders(from, seen))
+        }
+        return out
+    }
+    // a program there that is playing and says itself what (MPRIS): then there is nothing to scan
+    readonly property var own: {
+        if (!saved.auto || channel === "") return null
+        const apps = channel === "system" ? AudioState.playbacks.map(n => AudioState.appName(n)) : feeders(AudioState.byName[channel], {})
+        for (const a of apps) {
+            const p = AudioState.playerFor(a)
+            if (p && p.isPlaying && p.trackTitle && p.trackArtist) return p
+        }
+        return null
+    }
+    readonly property string ownSong: own ? own.trackTitle + "\n" + own.trackArtist + "\n" + own.trackArtUrl : ""
+    onOwnSongChanged: {
+        if (!saved.auto) return
+        if (ownSong === "") put("", "", "")
+        else put(own.trackTitle, own.trackArtist, String(own.trackArtUrl))
+    }
+
+    // else watch the channel (on this computer only) and scan when the song may have changed
+    readonly property bool watching: saved.auto && channel !== "" && own === null
+    readonly property string source: channel === "system" ? "speakers" : "sink:" + channel
+    property int retries: 0
     SongRecognizer {
         id: autoRec
-        source: root.channel === "system" ? "speakers" : "sink:" + root.channel
+        source: root.source
         onDone: r => {
-            if (!saved.auto) return
-            // silence or talk keeps the last song on screen
+            if (!root.watching) return
             if (r.found || r.error) root.result = r
             root.show(r)
-            if (r.silent) SongState.title = ""    // the channel stopped playing
-            again.interval = 1000 * (r.found ? Math.max(20, Math.min(150, r.duration ? r.left + 8 : 60)) : 30)
-            again.restart()
+            if (r.silent) root.put("", "", "")
+            else if (!r.found && root.retries++ < 2) retry.restart()    // talk or an intro: try again shortly
         }
     }
-    Timer { id: again; onTriggered: root.autoListen() }
-    function autoListen() { if (saved.auto && channel !== "") autoRec.listen() }
-    function restartAuto() { again.stop(); autoRec.stop(); Qt.callLater(autoListen) }
-    function setAuto(on) { saved.auto = on; restartAuto() }
-    Component.onCompleted: autoListen()
+    Timer { id: retry; interval: 20000; onTriggered: if (root.watching) autoRec.listen() }
+    Process {
+        id: watcher
+        command: ["python3", Quickshell.shellPath("song.py"), "watch", root.source]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line === "change") { root.retries = 0; retry.stop(); autoRec.listen() }
+                else if (line === "silent") { retry.stop(); root.put("", "", "") }
+            }
+        }
+    }
+    function restartAuto() { retry.stop(); autoRec.stop(); watcher.running = false; Qt.callLater(sync) }
+    function sync() { watcher.running = watching }
+    onWatchingChanged: restartAuto()
+    // the channel may not be there yet (login, mixer restart)
+    Timer { interval: 10000; repeat: true; running: root.watching && !watcher.running; onTriggered: root.sync() }
+    function setAuto(on) { saved.auto = on; if (!on) put("", "", "") }
+    Component.onCompleted: sync()
 
     IpcHandler {
         target: "song"
@@ -147,7 +203,7 @@ Scope {
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.dim; opacity: 0.4 }
                 Text {
                     Layout.fillWidth: true
-                    text: (saved.auto ? "◉  automatic: on" : "○  automatic: off") + (saved.auto && autoRec.busy ? "  ·  listening…" : "")
+                    text: (saved.auto ? "◉  automatic: on" : "○  automatic: off") + (!saved.auto ? "" : autoRec.busy ? "  ·  listening…" : root.own ? "  ·  from " + root.own.identity : "")
                     color: saved.auto ? Theme.bright : Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
                     MouseArea { anchors.fill: parent; onClicked: root.setAuto(!saved.auto) }
                 }

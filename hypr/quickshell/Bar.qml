@@ -92,7 +92,11 @@ Variants {
         Item {
             id: mid
             anchors.fill: parent
-            readonly property bool show: midHover.hovered || hideDelay.running
+            readonly property bool show: midHover.hovered || hideDelay.running || peek
+            // SUPER held for a moment (not just tapped in a shortcut)
+            property bool peek: false
+            Timer { interval: 250; running: BarAnchor.peek; onTriggered: mid.peek = true }
+            Connections { target: BarAnchor; function onPeekChanged() { if (!BarAnchor.peek) mid.peek = false } }
             Timer { id: hideDelay; interval: 400 }
             Connections { target: midHover; function onHoveredChanged() { if (!midHover.hovered) hideDelay.restart() } }
             // the hover area: the slide-outs and the clock with some room around it
@@ -190,6 +194,7 @@ Variants {
                     Text {
                         visible: !songCover.visible
                         anchors.verticalCenter: parent.verticalCenter
+                        id: note
                         text: "♪"
                         color: SongState.title !== "" || SongState.open || SongState.auto ? Theme.bright : Theme.dim
                         font.family: Theme.barFont; font.pixelSize: 18
@@ -217,9 +222,30 @@ Variants {
                         }
                     }
                 }
+                // scanning: the note (or cover) beats; nothing found: it shakes its head
+                SequentialAnimation {
+                    running: SongState.scanning
+                    loops: Animation.Infinite
+                    onStopped: songRow.scale = 1
+                    NumberAnimation { target: songRow; property: "scale"; to: 1.35; duration: 350; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: songRow; property: "scale"; to: 0.9; duration: 450; easing.type: Easing.InQuad }
+                }
+                Connections { target: SongState; function onNothing() { no.restart() } }
+                SequentialAnimation {
+                    id: no
+                    loops: 3
+                    NumberAnimation { target: songRow; property: "rotation"; to: 14; duration: 60 }
+                    NumberAnimation { target: songRow; property: "rotation"; to: -14; duration: 120 }
+                    NumberAnimation { target: songRow; property: "rotation"; to: 0; duration: 60 }
+                }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: { BarAnchor.set("song", mapToItem(null, width / 2, 0).x); SongState.open = !SongState.open }
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        BarAnchor.set("song", mapToItem(null, width / 2, 0).x)
+                        if (mouse.button === Qt.RightButton) SongState.open = !SongState.open
+                        else SongState.scan()
+                    }
                 }
             }
             Item {

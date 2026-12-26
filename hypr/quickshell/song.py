@@ -3,13 +3,14 @@
 
     song.py speakers|mic|sink:NODE|URL    (speakers: what the computer is playing; sink: one channel only)
     song.py channels                      the NODE names
+    song.py watch SOURCE                  say when the song may have changed (local only)
 
 Listens to nothing but the source it is given; silence is not sent anywhere.
 
 {"found": true, "artist", "title", "number" (Top 2000 position, "" when not on the list),
  "position" (seconds into the song now), "duration" (0 when unknown), "left", "cover" (image URL, "" when there is none)}
 """
-import array, datetime, io, json, os, re, signal, subprocess, sys, tempfile, unicodedata, urllib.request, zipfile
+import array, datetime, io, json, math, os, re, signal, subprocess, sys, tempfile, unicodedata, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 
 SECONDS = 12
@@ -40,11 +41,8 @@ def channels():
             if p.get("media.class") == "Audio/Sink" and p["node.name"] not in ("hypr_discard", "hypr_cast")]
 
 
-def record(source, wav):
-    if "://" in source:
-        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-rw_timeout", "15000000", "-i", source,
-                        "-t", str(SECONDS), "-ac", "1", "-ar", "16000", wav], check=True, timeout=40)
-        return
+def recorder(source):
+    """pw-record for this computer's sound, one channel of it, or the microphone."""
     cmd = ["setpriv", "--pdeathsig", "KILL", "pw-record", "--rate", "16000", "--channels", "1"]
     if source.startswith("sink:"):
         # that channel or nothing: without these PipeWire would fall back to another device, or move along later
@@ -55,6 +53,15 @@ def record(source, wav):
         cmd += ["-P", "{ stream.capture.sink=true }"]
     elif source != "mic":
         raise RuntimeError("unknown source")
+    return cmd
+
+
+def record(source, wav):
+    if "://" in source:
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-rw_timeout", "15000000", "-i", source,
+                        "-t", str(SECONDS), "-ac", "1", "-ar", "16000", wav], check=True, timeout=40)
+        return
+    cmd = recorder(source)
     p = subprocess.Popen(cmd + [wav])
     try:
         p.wait(SECONDS)
@@ -70,6 +77,41 @@ def silent(wav):
         data = f.read()[44:]
     samples = array.array("h", data[:len(data) // 2 * 2])
     return not samples or max(map(abs, samples)) < 100
+
+
+def watch(source):
+    """Prints "change" when a different song is plausible (sound after a gap, or a jump in loudness or tone)
+    and "silent" when it stops. Only looks at the samples here: nothing is stored or sent."""
+    p = subprocess.Popen(recorder(source) + ["--raw", "-"], stdout=subprocess.PIPE)
+    half = 16000    # bytes in half a second
+    quiet, history, due, blocks, last = 99, [], None, 0, -999
+    while True:
+        data = p.stdout.read(half)
+        if len(data) < half:
+            raise RuntimeError("recording stopped")
+        x = array.array("h", data)
+        blocks += 1
+        if max(map(abs, x)) < 100:
+            quiet += 1
+            if quiet == 16:    # 8s
+                print("silent", flush=True)
+                history, due = [], None
+            continue
+        if quiet >= 3:    # sound again after 1.5s or more
+            history, due = [], blocks + 6
+        quiet = 0
+        loud = math.log(sum(v * v for v in x) / len(x) + 1) / 2
+        tone = sum((a < 0) != (b < 0) for a, b in zip(x, x[1:])) / len(x)
+        history = (history + [(loud, tone)])[-52:]
+        # the last 6s against the 20s before; at most one such jump every 30s
+        if len(history) == 52 and due is None and blocks - last > 60:
+            old, new = history[:40], history[40:]
+            mean = lambda h, i: sum(v[i] for v in h) / len(h)
+            if abs(mean(new, 0) - mean(old, 0)) > 0.6 or abs(mean(new, 1) - mean(old, 1)) > 0.4 * mean(old, 1) + 0.01:
+                due, history = blocks, []
+        if due is not None and blocks >= due:    # a moment later, so the sample is of the new song
+            print("change", flush=True)
+            due, last = None, blocks
 
 
 def top2000():
@@ -151,6 +193,8 @@ def recognise(source):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))    # stopped half way: still delete the recording
+    if sys.argv[1] == "watch":
+        watch(sys.argv[2])
     try:
         result = channels() if sys.argv[1] == "channels" else recognise(sys.argv[1])
     except Exception as e:

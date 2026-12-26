@@ -123,6 +123,8 @@ local function bind(keys, dispatcher, desc, opts)
 end
 
 ---------------------------------------------------------------- core binds
+-- holding SUPER shows the bar's slide-outs; the key still works for everything else
+bind("SUPER_L", hl.dsp.global("quickshell:peek"), ".", { ignore_mods = true, transparent = true, non_consuming = true })
 bind(mod .. " + Return",            hl.dsp.exec_cmd(terminal), "open a terminal")
 bind(mod .. " + Q", hl.dsp.window.close(),     "close window")
 bind(mod .. " + space",             hl.dsp.exec_cmd("vicinae toggle"), "Vicinae launcher (apps, clipboard, files, extensions)")

@@ -5,6 +5,7 @@ import QtQuick
 // Panels opened with a key fall back to the right edge when nothing was clicked.
 QtObject {
     property var xs: ({})
+    property bool peek: false    // SUPER is held (shell.qml)
     function set(name, x) { const o = Object.assign({}, xs); o[name] = x; xs = o }
     function has(name) { return xs[name] !== undefined }
     function left(name, w, screenW) {
