@@ -170,8 +170,13 @@ Variants {
                 id: songItem
                 readonly property bool scanning: SongState.scanning
                 readonly property bool art: !scanning && SongState.title !== "" && songCover.status === Image.Ready
+                // only there while there is a song or a search; else it comes out with the slide-outs (hover, SUPER)
+                readonly property bool shown: mid.show || scanning || SongState.title !== "" || SongState.open
                 x: clockText.x + clockText.width + 8
-                width: songRow.width + 8
+                width: shown ? songRow.width + 8 : 0
+                opacity: shown ? 1 : 0
+                visible: width > 0
+                Behavior on opacity { NumberAnimation { duration: 250 } }
                 height: parent.height
                 clip: true
                 Behavior on width { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
@@ -305,7 +310,8 @@ Variants {
 
             Item {
                 id: rightSlide
-                x: songItem.x + songItem.width + 6
+                x: songItem.shown ? songItem.x + songItem.width + 6 : clockText.x + clockText.width + 14
+                Behavior on x { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
                 height: parent.height
                 width: mid.show ? rightRow.implicitWidth : 0
                 clip: true
