@@ -295,7 +295,7 @@ Variants {
                         Behavior on opacity { NumberAnimation { duration: 450 } }
                         // gives way to the right-hand row, leaving space for what follows: cast, displays, tray
                         readonly property real room: Math.max(60, Math.min(220, status.x - songItem.x - 40
-                            - 36 - (DisplayState.multi ? 36 : 0) - rightRow.implicitWidth))
+                            - 36 - 36 - rightRow.implicitWidth))
                         id: songText
                         Text {
                             width: Math.min(implicitWidth, songText.room); elide: Text.ElideRight
