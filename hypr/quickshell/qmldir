@@ -42,3 +42,4 @@ PanelRow 1.0 PanelRow.qml
 singleton ApproveState ApproveState.qml
 ApprovePanel ApprovePanel.qml
 DisplayConfirm DisplayConfirm.qml
+Gallery Gallery.qml

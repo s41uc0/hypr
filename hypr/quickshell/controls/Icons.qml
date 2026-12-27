@@ -1,0 +1,52 @@
+pragma Singleton
+import QtQuick
+
+// One-colour icons as SVG paths on a 24x24 grid, for Icon.qml (and `icon:` of the controls).
+// The media ones are meant to be filled (`filled: true`).
+QtObject {
+    readonly property string lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"
+    readonly property string server: "M4 4h16v7H4zM4 13h16v7H4zM8 7.5v.1M8 16.5v.1"
+    readonly property string phone: "M7 3h10v18H7zM11 18h2"
+    readonly property string keyboard: "M2 6h20v12H2zM6 10v.1M10 10v.1M14 10v.1M18 10v.1M7 14h10"
+    readonly property string chat: "M4 5h16v11H11l-5 4v-4H4z"
+    readonly property string mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5 11a7 7 0 0 0 14 0M12 18v3"
+    readonly property string note: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0a3 3 0 0 1 6 0"
+    readonly property string web: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c-5 5-5 13 0 18c5-5 5-13 0-18"
+    readonly property string game: "M7 8h10a5 5 0 0 1 4 8c-1 2-3 1-4-1H7c-1 2-3 3-4 1a5 5 0 0 1 4-8M8 10v4M6 12h4"
+    readonly property string film: "M3 5h18v14H3zM10 9l5 3-5 3z"
+    readonly property string term: "M3 5h18v14H3zM7 10l3 2-3 2M12 15h4"
+    readonly property string speaker: "M6 3h12v18H6zM12 11a3 3 0 1 0 0 6a3 3 0 0 0 0-6M12 7v.1"
+    readonly property string headphones: "M4 15v-3a8 8 0 0 1 16 0v3M4 14h4v6H4zM16 14h4v6h-4z"
+    readonly property string tv: "M3 5h18v12H3zM8 21h8"
+    readonly property string mix: "M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 8h4"
+    readonly property string display: "M3 4h18v12H3zM8 20h8M12 16v4"
+    readonly property string cast: "M3 8V5h18v14h-7M3 12a7 7 0 0 1 7 7M3 16a3 3 0 0 1 3 3"
+    readonly property string volumeMuted: "M4 9v6h4l5 5V4L8 9zM17 9l5 6M22 9l-5 6"
+    readonly property string volumeLow: "M4 9v6h4l5 5V4L8 9zM17 9a4 4 0 0 1 0 6"
+    readonly property string volumeHigh: "M4 9v6h4l5 5V4L8 9zM17 9a4 4 0 0 1 0 6M20 6a9 9 0 0 1 0 12"
+    function volume(v, muted) { return muted || v <= 0 ? volumeMuted : v < 0.5 ? volumeLow : volumeHigh }
+    readonly property string wifi: "M2 9a15 15 0 0 1 20 0M6 13.5a9 9 0 0 1 12 0M10 18a3 3 0 0 1 4 0"
+    readonly property string wifiWeak: "M6 13.5a9 9 0 0 1 12 0M10 18a3 3 0 0 1 4 0"
+    readonly property string wifiOff: "M2 9a15 15 0 0 1 20 0M10 18a3 3 0 0 1 4 0M4 3l16 18"
+    readonly property string bluetooth: "M7 7l10 10-5 5V2l5 5L7 17"
+    readonly property string bell: "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20h4"
+    readonly property string download: "M12 3v12M7 10l5 5 5-5M4 20h16"
+    readonly property string rotate: "M20 12a8 8 0 1 1-3-6.2M20 3v5h-5"
+    readonly property string search: "M10 4a6 6 0 1 0 0 12a6 6 0 0 0 0-12M15 15l6 6"
+    readonly property string check: "M4 12l6 6L20 6"
+    readonly property string plus: "M12 4v16M4 12h16"
+    readonly property string close: "M5 5l14 14M19 5L5 19"
+    readonly property string trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    readonly property string copy: "M9 9h11v11H9zM5 15H4V4h11v1"
+    readonly property string chevronDown: "M4 8l8 8 8-8"
+    readonly property string chevronUp: "M4 16l8-8 8 8"
+    readonly property string chevronLeft: "M16 4l-8 8 8 8"
+    readonly property string chevronRight: "M8 4l8 8-8 8"
+    // filled
+    readonly property string play: "M6 4v16l14-8z"
+    readonly property string pause: "M6 4h4v16H6zM14 4h4v16h-4z"
+    readonly property string stop: "M5 5h14v14H5z"
+    readonly property string prev: "M5 4h3v16H5zM21 4v16L9 12z"
+    readonly property string next: "M16 4h3v16h-3zM3 4v16l12-8z"
+    readonly property string grip: "M4 3h4v3H4zM14 3h4v3h-4zM4 10h4v3H4zM14 10h4v3h-4zM4 17h4v3H4zM14 17h4v3h-4z"
+}

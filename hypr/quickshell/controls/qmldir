@@ -1,0 +1,17 @@
+singleton Nav Nav.qml
+singleton Icons Icons.qml
+Icon Icon.qml
+FocusRing FocusRing.qml
+Btn Btn.qml
+IconBtn IconBtn.qml
+Field Field.qml
+NumberField NumberField.qml
+TextField TextField.qml
+Dropdown Dropdown.qml
+Switch Switch.qml
+Segmented Segmented.qml
+VolumeSlider VolumeSlider.qml
+ListRow ListRow.qml
+Badge Badge.qml
+DangerButton DangerButton.qml
+BarSlot BarSlot.qml

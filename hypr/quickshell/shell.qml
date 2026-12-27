@@ -24,4 +24,5 @@ ShellRoot {
     CastPanel {}
     DesktopStats {}
     ApprovePanel {}
+    Gallery {}
 }
