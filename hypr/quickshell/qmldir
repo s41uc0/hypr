@@ -38,3 +38,5 @@ singleton CastState CastState.qml
 CastPanel CastPanel.qml
 singleton BarAnchor BarAnchor.qml
 CastSection CastSection.qml
+singleton ApproveState ApproveState.qml
+ApprovePanel ApprovePanel.qml

@@ -144,6 +144,11 @@ bind("Print",                      hl.dsp.exec_cmd(screenshot), "screenshot a re
 -- is one: the installed hypr-ai is only as new as the last rebuild.
 bind(mod .. " + A", hl.dsp.exec_cmd([[sh -c 'p="$HOME/.config/hypr/../scripts/hypr-ai"; if [ -x "$p" ]; then exec "$p"; fi; exec hypr-ai']]), "ask Claude to change this config (opens a tiled session)")
 bind(mod .. " + N", hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call notifications toggle"), "notification centre")
+-- Claude Code permission requests (ApprovePanel.qml, hooks from quickshell/approve-install.py)
+local approve = "qs -p $HOME/.config/hypr/quickshell ipc call approve "
+bind(mod .. " + bracketright",         hl.dsp.exec_cmd(approve .. "accept"),     "approve the Claude permission request on screen")
+bind(mod .. " + bracketleft",          hl.dsp.exec_cmd(approve .. "deny"),       "deny the Claude permission request on screen")
+bind(mod .. " + SHIFT + bracketright", hl.dsp.exec_cmd(approve .. "toggleAuto"), "auto-approve every Claude permission request on/off")
 
 -- keybind help: rare chord on purpose, so it never collides with an app
 bind(mod .. " + CTRL + " .. alt .. " + H", hl.dsp.exec_cmd("hypr-help"), "show this keybind list")
