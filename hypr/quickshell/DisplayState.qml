@@ -474,7 +474,9 @@ Scope {
         id: removeSoon
         interval: 800
         onTriggered: {
-            for (const n of root.removing) Quickshell.execDetached(["hyprctl", "output", "remove", n])
+            // hyprland does not find a switched off output to remove it: on first
+            for (const n of root.removing) Quickshell.execDetached(["sh", "-c",
+                'hyprctl eval "hl.monitor({ output = \\"$0\\", mode = \\"preferred\\", position = \\"auto-right\\", scale = 1, disabled = false })"; sleep 1; hyprctl output remove "$0"', n])
             root.removing = []
             refresh.restart()
         }

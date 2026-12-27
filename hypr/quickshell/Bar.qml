@@ -569,7 +569,7 @@ Variants {
                 }
             }
 
-            // the network panel: wifi signal, with T (tailscale) left and M (mullvad) right of it while those are up
+            // the network panel: wifi signal, with T (tailscale) and M (mullvad) at the bottom, either side of where the arcs meet, while up
             BarItem {
                 name: "net"
                 Layout.fillHeight: true
@@ -592,8 +592,9 @@ Variants {
                         model: (Net.tailscaleUp ? ["T"] : []).concat(Net.mullvadUp ? ["M"] : [])
                         delegate: Text {
                             required property string modelData
-                            x: modelData === "T" ? 0 : parent.width - width
-                            anchors.verticalCenter: parent.verticalCenter
+                            x: modelData === "T" ? parent.width / 2 - 3 - width : parent.width / 2 + 3
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: -2
                             width: 11
                             horizontalAlignment: Text.AlignHCenter
                             text: modelData
