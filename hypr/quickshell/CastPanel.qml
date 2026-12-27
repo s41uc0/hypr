@@ -9,6 +9,7 @@ Scope {
     IpcHandler {
         target: "cast"
         function toggle(): void { CastState.toggle() }
+        function activeWindow(): void { CastState.showActiveWindow() }
         function stop(): void { CastState.stop() }
         // what the channel buttons do: the running cast moves to another channel ("" is the system output)
         function here(src: string): void { CastState.castHere(src) }

@@ -314,7 +314,8 @@ for i = 1, 10 do
 end
 
 ---------------------------------------------------------------- WM control
-bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd("hypr-apply"), "validated config reload")
+bind(mod .. " + CTRL + C", hl.dsp.exec_cmd("hypr-apply"), "validated config reload")
+bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call cast activeWindow"), "cast the current window")
 bind(mod .. " + " .. alt .. " + C", hl.dsp.exec_cmd(terminal .. [[ --directory $HOME sh -c 'd=$( { echo "$HOME"; find "$HOME" -mindepth 1 -maxdepth 3 -type d -not -path "*/.*"; } | fzf --prompt="claude in> ") && cd "$d" && exec claude --dangerously-skip-permissions']]), "open Claude in a directory picked with fzf (home first)")
 bind(mod .. " + SHIFT + E", hl.dsp.exec_cmd(
     [[test "$(printf 'No\nYes, exit Hyprland' | fuzzel --dmenu -p 'Exit? ')" = "Yes, exit Hyprland" && hyprctl dispatch 'hl.dsp.exit()']]),

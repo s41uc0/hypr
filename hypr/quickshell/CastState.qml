@@ -57,12 +57,24 @@ Item {
     property var windows: []           // the open windows: { address, title, class }
     property string castTitle: ""      // of the window being cast
     function listWindows() { lister.running = true }
+    // the cast panel with the window that has the focus picked (SUPER+SHIFT+C)
+    property bool pickFocused: false
+    function showActiveWindow() {
+        pickFocused = true; mode = "window"
+        if (panelOpen) listWindows(); else panelOpen = true   // opening lists them
+    }
     Process {
         id: lister
         command: ["hyprctl", "clients", "-j"]
         stdout: StdioCollector {
             onStreamFinished: {
-                try { root.windows = JSON.parse(text).filter(c => c.mapped).map(c => ({ address: c.address, title: c.title || c.class, app: c.class })) } catch (e) {}
+                try {
+                    const open = JSON.parse(text).filter(c => c.mapped)
+                    root.windows = open.map(c => ({ address: c.address, title: c.title || c.class, app: c.class }))
+                    const focused = open.find(c => c.focusHistoryID === 0)
+                    if (root.pickFocused && focused) root.source = focused.address
+                } catch (e) {}
+                root.pickFocused = false
                 if (root.mode === "window" && !root.windows.some(w => w.address === root.source)) root.source = root.windows.length > 0 ? root.windows[0].address : ""
             }
         }
