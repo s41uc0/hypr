@@ -828,7 +828,7 @@ class Window:
         # scale as a laptop screen, so it looks on the TV as it does here
         self.screen = "cast-window"
         hypr("eval", f'hl.workspace_rule({{ workspace = "name:cast", monitor = "{self.screen}", default = true }})\n'
-                     f'hl.monitor({{ output = "{self.screen}", mode = "1920x1080@60", position = "20000x0", scale = 1.5, disabled = false, mirror = "none" }})')
+                     f'hl.monitor({{ output = "{self.screen}", mode = "1920x1080@60", position = "0x20000", scale = 1.5, disabled = false, mirror = "none" }})')
         hypr("output", "create", "headless", self.screen)
         time.sleep(2)   # the workspaces are arranged 1.5s after a screen appears
         if self.win["pinned"]:   # a pinned window stays on its screen until it is unpinned
