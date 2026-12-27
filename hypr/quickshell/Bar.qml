@@ -10,6 +10,7 @@ import QtQuick.Shapes
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
+import "controls"
 
 Variants {
     // after the spectrogram surface is mapped (SpectrumState), so the text is stacked above it
@@ -22,11 +23,13 @@ Variants {
 
         anchors { top: true; left: true; right: true }
         implicitHeight: Theme.barHeight
-        color: modeName !== "" ? Theme.red : "transparent"
+        color: submap === "session" ? Theme.red : "transparent"
 
         property string submap: ""
-        // a keyboard mode (resize, session): the bar turns red and says which
-        readonly property string modeName: submap === "resize" ? "RESIZE" : submap === "session" ? "SESSION   L lock   SHIFT+E exit   SHIFT+R reboot   SHIFT+S power off" : ""
+        // a keyboard mode (submap): the clock says which, with its keys. Session also turns the bar red.
+        readonly property string modeName: submap === "resize" ? "RESIZE   \u2190 \u2191 \u2193 \u2192   Return / Esc"
+            : submap === "session" ? "SESSION   L lock   SHIFT+E exit   SHIFT+R reboot   SHIFT+S power off"
+            : submap.toUpperCase()
         Connections {
             target: Hyprland
             function onRawEvent(e) {
@@ -79,83 +82,108 @@ Variants {
 
         SystemClock { id: clock; precision: SystemClock.Minutes }
 
-        // middle: date and time
-        Text {
-            id: clockText
-            anchors.centerIn: parent
-            text: bar.modeName !== "" ? bar.modeName : Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
-            color: Theme.bright
-            font.family: Theme.barFont
-            font.pixelSize: Theme.fontSize
-            MouseArea { anchors.fill: parent; onClicked: CalendarState.open = !CalendarState.open }
-        }
-
-        // hovering the date and time slides the clipboard and bluetooth out to its left and the
-        // tray icons (app indicators) out to its right
+        // middle: date and time, the bell on its left and cast on its right (tucked away until they matter).
+        // Hovering there also slides out the clipboard further left and the tray icons further right.
         Item {
             id: mid
             anchors.fill: parent
-            readonly property bool show: midHover.hovered || hideDelay.running || peek
+            readonly property bool show: over || hideDelay.running || peek
+            // the clock and the slide-outs, with some room around them. Asked of the handler on the whole
+            // middle: a handler on an item under the others would not see the pointer over them.
+            readonly property bool over: midHover.hovered && midHover.point.position.x >= leftSlide.x - Theme.xl
+                && midHover.point.position.x <= rightSlide.x + rightSlide.width + Theme.xl
+            HoverHandler { id: midHover }
             // SUPER held for a moment (not just tapped in a shortcut)
             property bool peek: false
             Timer { interval: 250; running: BarAnchor.peek; onTriggered: mid.peek = true }
             Connections { target: BarAnchor; function onPeekChanged() { if (!BarAnchor.peek) mid.peek = false } }
             Timer { id: hideDelay; interval: 400 }
-            Connections { target: midHover; function onHoveredChanged() { if (!midHover.hovered) hideDelay.restart() } }
-            // the hover area: the slide-outs and the clock with some room around it
-            Item {
-                id: zone
-                x: leftSlide.x - 14
-                width: rightSlide.x + rightSlide.width + 14 - x
+            onOverChanged: if (!over) hideDelay.restart()
+            BarItem {
+                id: clockItem
+                name: "calendar"
+                x: Math.round((parent.width - width) / 2)
                 height: parent.height
-                HoverHandler { id: midHover }
+                lit: CalendarState.open
+                onClicked: CalendarState.open = !CalendarState.open
+                Rectangle {
+                    // a mode other than session stands out on its own block
+                    readonly property bool block: bar.submap !== "" && bar.submap !== "session"
+                    implicitWidth: clockText.implicitWidth + (block ? 2 * Theme.m : 0)
+                    implicitHeight: 24
+                    color: block ? Theme.change : "transparent"
+                    Text {
+                        id: clockText
+                        anchors.centerIn: parent
+                        text: bar.modeName !== "" ? bar.modeName : Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
+                        color: parent.block ? Theme.accentInk : Theme.bright
+                        font.family: Theme.barFont
+                        font.pixelSize: Theme.fontSize
+                        font.weight: Font.Medium
+                    }
+                }
             }
+
+            BarItem {
+                id: bellItem
+                name: "notifications"
+                x: clockItem.x - width
+                height: parent.height
+                padding: 0
+                tucked: !(mid.show || Notifs.unread > 0 || Notifs.centreOpen)
+                lit: Notifs.centreOpen
+                onClicked: Notifs.centreOpen = !Notifs.centreOpen
+                Item {
+                    implicitWidth: 36
+                    implicitHeight: bar.height
+                    Icon { anchors.centerIn: parent; path: Icons.bell; size: 17; color: Theme.bright }
+                    Badge { x: 18; y: 3; count: Notifs.unread }
+                }
+            }
+
             Item {
                 id: leftSlide
-                x: clockText.x - 14 - width
+                x: bellItem.x - width
                 height: parent.height
-                width: mid.show ? leftRow.implicitWidth : 0
-                clip: true
-                opacity: mid.show ? 1 : 0
-                visible: width > 0
-                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: 180 } }
-                RowLayout {
-                    id: leftRow
-                    anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
-                    spacing: 0
-                Stat {
-                    text: ""
-                    color: Theme.dim
-                    font.pixelSize: 18
-                    opacity: 0.8
-                    MouseArea {
-                        anchors.fill: parent
-                        // Vicinae's history: it leaves out what a password manager copies
-                        onClicked: Quickshell.execDetached(["vicinae", "cmd", "launch", "clipboard:history"])
-                    }
-                }
-
-                // bluetooth: lit while a device is connected, dim when the adapter is off
-                Item {
-                    readonly property var adapter: Bluetooth.defaultAdapter
-                    readonly property bool on: adapter !== null && adapter.enabled
-                    readonly property bool linked: on && adapter.devices.values.some(d => d.connected)
-                    implicitWidth: 28
-                    Layout.fillHeight: true
-                    visible: adapter !== null
-                    StatIcon {
-                        anchors.centerIn: parent
-                        width: 18; height: 18
-                        kind: "bluetooth"
-                        level: parent.on ? 1 : -1
-                        color: parent.linked ? Theme.bright : (parent.on ? Theme.text : Theme.dim)
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: { BarAnchor.set("bt", mapToItem(null, width / 2, 0).x); BluetoothState.panelOpen = !BluetoothState.panelOpen } }
-                }
-
+                width: clip.implicitWidth
+                BarItem {
+                    id: clip
+                    height: parent.height
+                    tucked: !mid.show
+                    // Vicinae's history: it leaves out what a password manager copies
+                    onClicked: Quickshell.execDetached(["vicinae", "cmd", "launch", "clipboard:history"])
+                    Icon { path: Icons.copy; size: 16; color: Theme.dim }
                 }
             }
+
+            BarItem {
+                id: castItem
+                name: "cast"
+                x: clockItem.x + clockItem.width
+                height: parent.height
+                tucked: !(mid.show || CastState.casting || CastState.panelOpen)
+                lit: CastState.panelOpen
+                onClicked: CastState.toggle()
+                // orange while connecting, green with a line under it while live
+                Item {
+                    implicitWidth: 17
+                    implicitHeight: bar.height
+                    Icon {
+                        anchors.centerIn: parent
+                        path: Icons.cast
+                        size: 17
+                        color: CastState.connecting ? Theme.change : CastState.casting ? Theme.live : Theme.bright
+                    }
+                    Rectangle {
+                        visible: CastState.casting
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 3
+                        color: CastState.connecting ? Theme.change : Theme.live
+                    }
+                }
+            }
+
             // the song recogniser, next to the clock. One shape that changes: the note, a ring going round while it
             // searches (with "searching" lit from left to right), then the album cover. Ease only, no bounce.
             Item {
@@ -164,7 +192,7 @@ Variants {
                 readonly property bool art: !scanning && SongState.title !== "" && songCover.status === Image.Ready
                 // only there while there is a song or a search; else it comes out with the slide-outs (hover, SUPER)
                 readonly property bool shown: mid.show || scanning || SongState.title !== "" || SongState.open
-                x: clockText.x + clockText.width + 8
+                x: castItem.x + castItem.width
                 width: shown ? songRow.width + 8 : 0
                 opacity: shown ? 1 : 0
                 visible: width > 0
@@ -293,293 +321,329 @@ Variants {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
-                        BarAnchor.set("song", mapToItem(null, width / 2, 0).x)
                         if (mouse.button === Qt.RightButton) SongState.open = !SongState.open
                         else SongState.scan()
                     }
                 }
+                BarSlot { name: "song" }
             }
 
             Item {
                 id: rightSlide
-                x: songItem.x + songItem.width + 6
+                x: songItem.x + songItem.width
                 height: parent.height
                 width: mid.show ? rightRow.implicitWidth : 0
                 clip: true
                 opacity: mid.show ? 1 : 0
                 visible: width > 0
-                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: 180 } }
+                Behavior on width { NumberAnimation { duration: Theme.openMs; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: Theme.openMs } }
                 RowLayout {
                     id: rightRow
                     anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
                     spacing: 0
-                Repeater {
-                    model: SystemTray.items
-                    delegate: MouseArea {
-                        id: tray
-                        required property var modelData
-                        Layout.preferredWidth: 30
-                        Layout.fillHeight: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: mouse => {
-                            if (mouse.button === Qt.LeftButton) modelData.activate()
-                            else if (modelData.hasMenu) {
-                                const p = mapToItem(null, 0, height)
-                                modelData.display(bar, p.x, p.y)
+                    Repeater {
+                        model: SystemTray.items
+                        delegate: MouseArea {
+                            id: tray
+                            required property var modelData
+                            Layout.preferredWidth: 34
+                            Layout.fillHeight: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            hoverEnabled: true
+                            onClicked: mouse => {
+                                if (mouse.button === Qt.LeftButton) modelData.activate()
+                                else if (modelData.hasMenu) {
+                                    const p = mapToItem(null, 0, height)
+                                    modelData.display(bar, p.x, p.y)
+                                }
+                            }
+                            Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.text, tray.containsMouse ? 0.18 : 0) }
+                            MonoIcon {
+                                anchors.centerIn: parent
+                                size: 18
+                                name: tray.modelData.icon
+                                opacity: 0.8
                             }
                         }
-                        MonoIcon {
+                    }
+                }
+            }
+        }
+
+        // left: workspaces (at least 5, more when you use them); the line slides to the one shown
+        Item {
+            id: spaces
+            x: Theme.s
+            height: parent.height
+            width: spaceRow.width
+            readonly property int cell: 40
+            readonly property int at: bar.wsIds.indexOf(bar.shownId)
+            Row {
+                id: spaceRow
+                height: parent.height
+                Repeater {
+                    model: bar.wsIds
+                    delegate: Item {
+                        id: ws
+                        required property int modelData
+                        readonly property int wsId: modelData
+                        readonly property bool active: bar.shownId === wsId
+                        // the icon of the first app opened here (from its desktop entry), the number when empty
+                        readonly property var app: bar.firstApp[wsId]
+                        readonly property var entry: app ? DesktopEntries.heuristicLookup(app.name) : null
+                        width: spaces.cell
+                        height: spaceRow.height
+
+                        Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.text, wsMouse.containsMouse ? 0.18 : 0) }
+                        Row {
                             anchors.centerIn: parent
-                            size: 20
-                            name: tray.modelData.icon
-                            opacity: 0.7
+                            spacing: Theme.xs
+                            MonoIcon {
+                                visible: ws.app !== undefined
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: 15
+                                opacity: ws.active ? 1 : 0.65
+                                name: ws.entry ? ws.entry.icon : (ws.app ? ws.app.name.toLowerCase() : "")
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: ws.wsId
+                                color: ws.active ? Theme.bright : Theme.dim
+                                font.family: Theme.barFont
+                                font.pixelSize: ws.app !== undefined ? Theme.fontSmall : Theme.fontSize
+                            }
+                        }
+                        MouseArea {
+                            id: wsMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: Quickshell.execDetached(["hyprctl", "eval", "goto_workspace(" + ws.wsId + ")"])
                         }
                     }
                 }
-
-                }
+            }
+            Rectangle {
+                id: line
+                property bool placed: false     // no slide in from the left when the bar appears
+                visible: spaces.at >= 0
+                anchors.bottom: parent.bottom
+                x: Math.max(0, spaces.at) * spaces.cell
+                width: spaces.cell
+                height: 3
+                color: Theme.accent
+                Behavior on x { enabled: line.placed; NumberAnimation { duration: Theme.moveMs; easing.type: Easing.OutCubic } }
+                Timer { interval: 500; running: true; onTriggered: line.placed = true }
             }
         }
 
-        // left: workspaces (at least 5, more when you use them)
-        RowLayout {
-            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; leftMargin: 6 }
-            spacing: 0
-            Repeater {
-                model: bar.wsIds
-                delegate: Item {
-                    id: ws
-                    required property int modelData
-                    readonly property int wsId: modelData
-                    readonly property bool active: bar.shownId === wsId
-                    // the icon of the first app opened here (from its desktop entry), the number when empty
-                    readonly property var app: bar.firstApp[wsId]
-                    readonly property var entry: app ? DesktopEntries.heuristicLookup(app.name) : null
-                    Layout.preferredWidth: app ? 38 : 26
-                    Layout.fillHeight: true
-
-                    MonoIcon {
-                        visible: ws.app !== undefined
-                        anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
-                        size: 16
-                        opacity: ws.active ? 1 : 0.65
-                        name: ws.entry ? ws.entry.icon : (ws.app ? ws.app.name.toLowerCase() : "")
-                    }
-                    // the number small beside the icon, so a workspace is known by it also when it shows an icon
-                    Text {
-                        visible: ws.app !== undefined
-                        anchors { left: parent.left; leftMargin: 22; bottom: parent.bottom; bottomMargin: 5 }
-                        text: ws.wsId
-                        color: ws.active ? Theme.bright : Theme.dim
-                        font.family: Theme.barFont
-                        font.pixelSize: 9
-                    }
-                    Text {
-                        id: label
-                        visible: ws.app === undefined
-                        anchors.centerIn: parent
-                        text: ws.wsId
-                        color: ws.active ? Theme.bright : Theme.dim
-                        font.family: Theme.barFont
-                        font.pixelSize: Theme.fontSize - 1
-                    }
-                    Rectangle {
-                        visible: ws.active
-                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                        height: 2
-                        color: Theme.accent
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Quickshell.execDetached(["hyprctl", "eval", "goto_workspace(" + ws.wsId + ")"])
-                    }
-                }
-            }
+        // music, left of the right-hand row (not in it: its width follows the room that is left)
+        BarMedia {
+            anchors { right: status.left; top: parent.top; bottom: parent.bottom }
+            room: status.x - (rightSlide.x + rightSlide.width) - Theme.l
         }
 
-        // right, left to right: network, volume, battery (clipboard, bluetooth and the tray slide out beside the clock);
+        // right, left to right: Top 2000, progress, volume, displays, Bluetooth, Wi-Fi, battery;
         // the stats are on the desktop (DesktopStats.qml)
         RowLayout {
-            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; rightMargin: 6 }
+            id: status
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; rightMargin: Theme.s }
             spacing: 0
 
-            // NPO Radio 2 Top 2000: song on air and its number; click plays/stops it (mpv)
-            Rectangle {
-                id: top2000Pill
+            // NPO Radio 2 Top 2000: song on air and its number; click opens its panel
+            BarItem {
+                name: "top2000"
                 visible: Top2000State.season || Top2000State.playing   // still there to stop it after midnight
                 Layout.fillHeight: true
-                Layout.topMargin: 5
-                Layout.bottomMargin: 5
-                implicitWidth: top2000Text.implicitWidth
-                radius: 4
-                // listening: filled NPO Radio 2 red; otherwise just the red outline
-                color: Top2000State.playing ? "#e6001e" : "transparent"
-                border.color: "#e6001e"
-                border.width: 2
-                Text {
-                    id: top2000Text
-                    anchors.fill: parent
-                    text: Top2000State.number !== "" ? "#" + Top2000State.number : "Top 2000"
-                    color: "#ffffff"
-                    font.family: Theme.barFont
-                    font.pixelSize: 14
-                    font.weight: Font.Bold
-                    leftPadding: 10
-                    rightPadding: 10
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                padding: Theme.xs
+                onClicked: {
+                    Top2000State.anchorX = mapToItem(null, width / 2, 0).x
+                    Top2000State.open = !Top2000State.open
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        Top2000State.anchorX = top2000Pill.mapToItem(null, top2000Pill.width / 2, 0).x
-                        Top2000State.open = !Top2000State.open
+                Rectangle {
+                    implicitWidth: top2000Text.implicitWidth + 2 * Theme.m
+                    implicitHeight: 24
+                    // listening: filled NPO Radio 2 red; otherwise just the red outline
+                    color: Top2000State.playing ? "#e6001e" : "transparent"
+                    border.color: "#e6001e"
+                    border.width: 2
+                    Text {
+                        id: top2000Text
+                        anchors.centerIn: parent
+                        text: Top2000State.number !== "" ? "#" + Top2000State.number : "Top 2000"
+                        color: Theme.bright
+                        font.family: Theme.barFont
+                        font.pixelSize: Theme.fontSize
+                        font.weight: Font.DemiBold
                     }
                 }
             }
 
             // running tasks (hypr-progress): count and overall percent, green or red for a moment when one ends
-            Stat {
+            BarItem {
+                id: progressItem
+                name: "progress"
                 visible: ProgressState.tasks.length > 0
-                text: "" + (ProgressState.activeCount > 0
-                    ? " " + ProgressState.activeCount + (ProgressState.overallPct >= 0 ? "  " + Math.floor(ProgressState.overallPct) + "%" : "")
-                    : "")
-                color: ProgressState.flash !== "" || ProgressState.panelOpen || ProgressState.activeCount > 0 ? Theme.bright : Theme.dim
-                font.pixelSize: 18
-                opacity: 0.8
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { BarAnchor.set("progress", mapToItem(null, width / 2, 0).x); ProgressState.panelOpen = !ProgressState.panelOpen }
-                }
-            }
-
-            // notifications: only there while some are unread; the centre opens under it
-            Stat {
-                visible: Notifs.unread > 0 || (Notifs.centreOpen && Notifs.bellCount > 0)
-                text: "\uf0f3 " + Notifs.bellCount
-                color: Notifs.unread > 0 ? Theme.bright : Theme.dim
-                font.pixelSize: 18
-                opacity: 0.8
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { BarAnchor.set("notifications", mapToItem(null, width / 2, 0).x); Notifs.centreOpen = !Notifs.centreOpen }
-                }
-            }
-
-            Item {
-                Layout.leftMargin: 12
-                readonly property bool muted: !bar.sink || !bar.sink.audio || bar.sink.audio.muted
-                implicitWidth: volRow.width + 8
                 Layout.fillHeight: true
-                Row {
-                    id: volRow
-                    spacing: 3
-                    anchors.centerIn: parent
-                    StatIcon { width: 18; height: 18; kind: "volume"; muted: parent.parent.muted; level: bar.sink && bar.sink.audio ? bar.sink.audio.volume : 0; color: parent.parent.muted ? Theme.dim : Theme.text; anchors.verticalCenter: parent.verticalCenter }
-                    Text {
-                        text: bar.sink && bar.sink.audio && !bar.sink.audio.muted ? Math.round(bar.sink.audio.volume * 100) + "%" : ""
-                        visible: text !== ""
-                        color: Theme.text
-                        font.family: Theme.barFont
-                        font.pixelSize: Theme.fontSize
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-                // click: the audio panel, middle click: mute, wheel: volume
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    onClicked: mouse => {
-                        if (mouse.button === Qt.MiddleButton) { if (bar.sink && bar.sink.audio) bar.sink.audio.muted = !bar.sink.audio.muted }
-                        else { BarAnchor.set("audio", mapToItem(null, width / 2, 0).x); AudioState.panelOpen = !AudioState.panelOpen }
-                    }
-                    onWheel: w => {
-                        if (!bar.sink || !bar.sink.audio) return
-                        const v = bar.sink.audio.volume + (w.angleDelta.y > 0 ? 0.05 : -0.05)
-                        bar.sink.audio.volume = Math.max(0, Math.min(1.5, v))
-                    }
-                }
-            }
-
-            // the network panel: wifi signal and name, then T (tailscale) and M (mullvad) while those are up
-            Item {
-                Layout.leftMargin: 12
-                implicitWidth: netRow.width + 8
-                Layout.fillHeight: true
-                HoverHandler { id: netHover }
-                Row {
-                    id: netRow
-                    spacing: 5
-                    anchors.centerIn: parent
-                    StatIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 18; height: 18
-                        kind: "wifi"
-                        level: Net.wifiOn && Net.wifiSsid !== "" ? Net.wifiSignal : -1
-                        color: Net.wifiSsid !== "" ? Theme.text : Theme.dim
-                    }
-                    Text {
-                        visible: netHover.hovered && Net.wifiSsid !== ""
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: Net.wifiSsid
-                        color: Theme.text; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
-                    }
-                    Text {
-                        visible: netHover.hovered && Net.tailscaleUp
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "T"; color: Theme.bright; font.family: Theme.barFont; font.pixelSize: Theme.fontSize; font.bold: true
-                    }
-                    Text {
-                        visible: netHover.hovered && Net.mullvadUp
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "M"; color: Theme.bright; font.family: Theme.barFont; font.pixelSize: Theme.fontSize; font.bold: true
-                    }
-                }
-                MouseArea { anchors.fill: parent; onClicked: { BarAnchor.set("net", mapToItem(null, width / 2, 0).x); Net.panelOpen = !Net.panelOpen } }
-            }
-
-            Row {
-                id: batRow
-                readonly property var bat: UPower.displayDevice
-                visible: bat && bat.isPresent
-                spacing: 3
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-                Layout.alignment: Qt.AlignVCenter
-                HoverHandler { id: batHover }
-                StatIcon {
-                    width: 18; height: 18
-                    kind: "battery"
-                    level: batRow.bat ? batRow.bat.percentage : 0
-                    charging: batRow.bat ? batRow.bat.state === UPowerDeviceState.Charging : false
-                    color: charging ? Theme.bright : batRow.bat && batRow.bat.percentage < 0.15 ? Theme.bright : Theme.text
+                lit: ProgressState.panelOpen
+                onClicked: ProgressState.panelOpen = !ProgressState.panelOpen
+                readonly property color tone: ProgressState.flash === "done" ? Theme.live : ProgressState.flash !== "" ? Theme.bad
+                    : ProgressState.activeCount > 0 ? Theme.bright : Theme.dim
+                Icon {
                     anchors.verticalCenter: parent.verticalCenter
+                    path: ProgressState.flash === "done" ? Icons.check : ProgressState.flash !== "" ? Icons.close : Icons.download
+                    size: 17
+                    color: progressItem.tone
                 }
                 Text {
-                    visible: batHover.hovered
-                    text: batRow.bat ? Math.round(batRow.bat.percentage * 100) + "%" : ""
-                    color: Theme.text
+                    visible: ProgressState.activeCount > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: (ProgressState.activeCount > 1 ? ProgressState.activeCount + "  " : "") + (ProgressState.overallPct >= 0 ? Math.floor(ProgressState.overallPct) + "%" : "")
+                    color: progressItem.tone
                     font.family: Theme.barFont
                     font.pixelSize: Theme.fontSize
-                    anchors.verticalCenter: parent.verticalCenter
+                    font.features: { "tnum": 1 }
                 }
             }
 
-            // displays and cast panel, last at the right end; lit while casting
-            Item {
-                implicitWidth: 28
+            // volume: click the audio panel, middle click mutes, wheel changes it
+            BarItem {
+                id: volItem
+                name: "audio"
                 Layout.fillHeight: true
-                MonoIcon {
-                    anchors.centerIn: parent
-                    size: 18
-                    name: "video-display"
-                    color: CastState.casting ? Theme.accent : Theme.text
-                    opacity: DisplayState.panelOpen || CastState.panelOpen || CastState.casting ? 1 : 0.7
+                lit: AudioState.panelOpen
+                readonly property var audio: bar.sink ? bar.sink.audio : null
+                readonly property bool muted: !audio || audio.muted
+                onClicked: mouse => {
+                    if (mouse.button === Qt.MiddleButton) { if (audio) audio.muted = !audio.muted }
+                    else if (mouse.button === Qt.LeftButton) AudioState.panelOpen = !AudioState.panelOpen
                 }
-                MouseArea { anchors.fill: parent; onClicked: { BarAnchor.set("display", mapToItem(null, width / 2, 0).x); CastState.toggleFromBar() } }
+                onWheel: w => {
+                    if (!audio || w.angleDelta.y === 0) return
+                    const v = audio.volume
+                    let next = v + (w.angleDelta.y > 0 ? 0.05 : -0.05)
+                    if ((v < 0.995 && next > 1) || (v > 1.005 && next < 1)) next = 1    // stop at 100% on the way
+                    audio.volume = Math.max(0, Math.min(Theme.volumeMax, next))
+                }
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    path: Icons.volume(volItem.audio ? volItem.audio.volume : 0, volItem.muted)
+                    size: 17
+                    color: Theme.bright
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: volItem.muted ? "mute" : Math.round(volItem.audio.volume * 100) + "%"
+                    color: Theme.bright
+                    font.family: Theme.barFont
+                    font.pixelSize: Theme.fontSize
+                    font.features: { "tnum": 1 }
+                }
             }
 
+            // displays: only with more than one screen attached
+            BarItem {
+                name: "display"
+                Layout.fillHeight: true
+                tucked: !(DisplayState.multi || DisplayState.panelOpen)
+                lit: DisplayState.panelOpen
+                onClicked: {
+                    if (DisplayState.panelOpen) DisplayState.panelOpen = false
+                    else CastState.show("displays")
+                }
+                Icon { path: Icons.display; size: 17; color: Theme.bright }
+            }
+
+            // bluetooth: orange while connecting, bright with a device, dim and struck through when off
+            BarItem {
+                id: btItem
+                name: "bt"
+                readonly property var adapter: Bluetooth.defaultAdapter
+                readonly property bool on: adapter !== null && adapter.enabled
+                readonly property bool linked: on && adapter.devices.values.some(d => d.connected)
+                readonly property bool busy: on && adapter.devices.values.some(d => d.state === BluetoothDeviceState.Connecting)
+                visible: adapter !== null
+                Layout.fillHeight: true
+                lit: BluetoothState.panelOpen
+                onClicked: BluetoothState.panelOpen = !BluetoothState.panelOpen
+                Item {
+                    implicitWidth: 16
+                    implicitHeight: 16
+                    Icon { path: Icons.bluetooth; size: 16; color: btItem.busy ? Theme.change : btItem.linked ? Theme.bright : btItem.on ? Theme.text : Theme.dim }
+                    Rectangle { visible: !btItem.on; anchors.centerIn: parent; width: 2; height: 20; rotation: 45; color: Theme.dim }
+                }
+            }
+
+            // the network panel: wifi signal, with T (tailscale) and M (mullvad) under it while those are up
+            BarItem {
+                name: "net"
+                Layout.fillHeight: true
+                minWidth: 40
+                padding: Theme.xs
+                lit: Net.panelOpen
+                onClicked: Net.panelOpen = !Net.panelOpen
+                Column {
+                    Icon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        path: !Net.wifiOn || Net.wifiSsid === "" ? Icons.wifiOff : Net.wifiSignal < 0.4 ? Icons.wifiWeak : Icons.wifi
+                        size: 18
+                        stroke: 2.4
+                        color: Net.wifiSsid !== "" ? Theme.bright : Theme.dim
+                    }
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        height: 11
+                        spacing: Theme.xs
+                        Repeater {
+                            model: (Net.tailscaleUp ? ["T"] : []).concat(Net.mullvadUp ? ["M"] : [])
+                            delegate: Text {
+                                required property string modelData
+                                height: 11
+                                verticalAlignment: Text.AlignVCenter
+                                text: modelData
+                                color: Theme.live
+                                font.family: Theme.barFont
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+            }
+
+            // battery: its card has the percent, the time left and the power modes
+            BarItem {
+                id: batItem
+                name: "battery"
+                readonly property var bat: UPower.displayDevice
+                readonly property bool charging: bat !== null && bat.state === UPowerDeviceState.Charging
+                readonly property real level: bat ? Math.max(0, Math.min(1, bat.percentage)) : 0
+                readonly property color tone: !charging && level < 0.15 ? Theme.bad : Theme.bright
+                visible: bat !== null && bat.isPresent
+                Layout.fillHeight: true
+                minWidth: 40
+                lit: BatteryState.panelOpen
+                onClicked: BatteryState.panelOpen = !BatteryState.panelOpen
+                Item {
+                    implicitWidth: 23
+                    implicitHeight: 14
+                    Rectangle { y: 1; width: 20; height: 12; color: "transparent"; border.width: 2; border.color: batItem.tone }
+                    Rectangle { x: 21; y: 4; width: 2; height: 6; color: batItem.tone }
+                    Rectangle {
+                        visible: !batItem.charging
+                        x: 3; y: 4; height: 6
+                        width: Math.max(1, Math.round(14 * batItem.level))
+                        color: batItem.tone
+                    }
+                    Icon {
+                        visible: batItem.charging
+                        x: 4; y: 1; size: 12
+                        filled: true
+                        path: "M14 1L4 14h7l-1 9 10-13h-7z"
+                        color: batItem.tone
+                    }
+                }
+            }
         }
     }
 }

@@ -3,9 +3,10 @@ import Quickshell.Bluetooth
 import Quickshell.Io
 import QtQuick
 import QtQuick.Layouts
+import "controls"
 
-// Bluetooth panel under the bar (click the bluetooth icon): power switch, paired and discovered devices.
-// Scans while it is open.
+// Bluetooth panel under the bar (the bluetooth icon). Hovering it gives a card with the power switch and
+// the paired devices with their battery; pinned it also scans, pairs and forgets.
 Scope {
     id: root
 
@@ -18,12 +19,20 @@ Scope {
                                              && d.name.replace(/-/g, ":").toUpperCase() !== d.address.toUpperCase())   // nameless ones
                                     .sort((a, b) => a.name.localeCompare(b.name))
 
-    function scan(on) { if (adapter && adapter.enabled) adapter.discovering = on }
+    function scan(on) { if (adapter && adapter.enabled && adapter.discovering !== on) adapter.discovering = on }
+    function busy(d) { return d.pairing || d.state === BluetoothDeviceState.Connecting }
     function detail(d) {
         if (d.pairing) return "pairing…"
         if (d.state === BluetoothDeviceState.Connecting) return "connecting…"
         if (d.connected) return d.batteryAvailable ? Math.round(d.battery * 100) + "%" : "connected"
         return ""
+    }
+    // the kind of device, from BlueZ's icon name
+    function glyph(d) {
+        const i = d.icon || ""
+        return i.startsWith("audio-head") ? Icons.headphones : i.startsWith("audio") ? Icons.speaker
+             : i === "input-keyboard" ? Icons.keyboard : i === "input-gaming" ? Icons.game
+             : i === "phone" ? Icons.phone : i === "computer" ? Icons.display : Icons.bluetooth
     }
 
     IpcHandler {
@@ -33,7 +42,7 @@ Scope {
 
     Connections {
         target: root.adapter
-        // powering on while the panel is open starts a scan
+        // powering on while the panel is pinned starts a scan
         function onEnabledChanged() { if (BluetoothState.panelOpen) root.scan(true) }
     }
 
@@ -41,90 +50,86 @@ Scope {
         id: win
         anchorName: "bt"
         open: BluetoothState.panelOpen
+        hoverable: true
+        onPinRequested: BluetoothState.panelOpen = true
         onDismissed: BluetoothState.panelOpen = false
-        onVisibleChanged: root.scan(visible)
-        implicitWidth: 340
-        implicitHeight: Math.min(520, col.implicitHeight + 2 * padding)
+        onPinnedChanged: root.scan(pinned)
+        padding: 1
+        implicitWidth: 310
+        implicitHeight: Math.min(520, col.implicitHeight + 2 * (Theme.m + padding))
+
+        component Note: PanelLabel { Layout.leftMargin: Theme.l; Layout.preferredHeight: Theme.control; verticalAlignment: Text.AlignVCenter; color: Theme.dim }
+        component Device: ListRow {
+            required property var modelData
+            readonly property bool busy: root.busy(modelData)
+            Layout.fillWidth: true
+            text: modelData.name
+            icon: root.glyph(modelData)
+            iconColor: busy ? Theme.change : modelData.connected ? Theme.live : Theme.dim
+            lit: modelData.connected
+            detail: root.detail(modelData)
+            detailColor: busy ? Theme.change : modelData.connected && !modelData.batteryAvailable ? Theme.live : Theme.dim
+        }
 
         Flickable {
-            anchors.fill: parent
+            anchors { fill: parent; topMargin: Theme.m; bottomMargin: Theme.m }
             contentHeight: col.implicitHeight
+            interactive: contentHeight > height   // else a click on empty space would not reach a card
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
             ColumnLayout {
                 id: col
                 width: parent.width
-                spacing: 2
+                spacing: 0
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
-                    StatIcon { kind: "bluetooth"; level: 1; color: Theme.accent }
-                    PanelLabel { text: "Bluetooth"; color: Theme.accent; font.bold: true; Layout.fillWidth: true }
-                    PanelButton {
-                        visible: root.on
+                    Layout.preferredHeight: Theme.xxl
+                    Layout.leftMargin: Theme.l
+                    Layout.rightMargin: Theme.l - 2
+                    spacing: Theme.m
+                    PanelLabel { text: "Bluetooth"; color: Theme.bright; font.bold: true; Layout.fillWidth: true }
+                    Btn {
+                        visible: win.pinned && root.on
                         text: root.adapter && root.adapter.discovering ? "scanning…" : "scan"
                         lit: root.adapter !== null && root.adapter.discovering
                         onClicked: {
                             // restart: stop, then start again
-                            root.adapter.discovering = false
+                            root.scan(false)
                             restart.restart()
                         }
                     }
-                    PanelButton {
+                    Switch {
                         visible: root.adapter !== null
-                        implicitWidth: 40
-                        text: root.on ? "on" : "off"
-                        lit: root.on
-                        onClicked: root.adapter.enabled = !root.adapter.enabled
+                        checked: root.on
+                        onToggled: root.adapter.enabled = !root.adapter.enabled
                     }
                 }
-                Timer { id: restart; interval: 300; onTriggered: root.scan(true) }
+                Timer { id: restart; interval: 300; onTriggered: if (win.pinned) root.scan(true) }
 
-                PanelLabel {
-                    visible: root.adapter === null
-                    text: "no bluetooth adapter"
-                    color: Theme.dim
-                }
+                Note { visible: root.adapter === null; text: "no bluetooth adapter" }
 
-                PanelRow { visible: root.on; heading: true; text: "Paired"; Layout.topMargin: 6 }
                 // ScriptModel keeps the rows (and the keyboard focus) when the list is sorted again
                 Repeater {
                     model: ScriptModel { values: root.on ? root.paired : [] }
-                    delegate: PanelRow {
-                        required property var modelData
-                        text: modelData.name
-                        lit: modelData.connected
-                        detail: root.detail(modelData)
-                        action: "forget"
+                    delegate: Device {
+                        action: win.pinned ? "forget" : ""
                         confirm: true
                         onClicked: modelData.connected ? modelData.disconnect() : modelData.connect()
                         onSecondary: modelData.forget()
                     }
                 }
-                PanelLabel {
-                    visible: root.on && root.paired.length === 0
-                    text: "no paired devices"
-                    color: Theme.dim
-                    Layout.leftMargin: 6
-                }
+                Note { visible: root.on && root.paired.length === 0; text: "no paired devices" }
 
-                PanelRow { visible: root.on; heading: true; text: "Discovered"; Layout.topMargin: 6 }
+                ListRow { visible: win.pinned && root.on; Layout.fillWidth: true; heading: true; text: "Discovered" }
                 Repeater {
-                    model: ScriptModel { values: root.on ? root.found : [] }
-                    delegate: PanelRow {
-                        required property var modelData
-                        text: modelData.name
-                        detail: root.detail(modelData)
-                        onClicked: modelData.pair()
-                    }
+                    model: ScriptModel { values: win.pinned && root.on ? root.found : [] }
+                    delegate: Device { onClicked: modelData.pair() }
                 }
-                PanelLabel {
-                    visible: root.on && root.found.length === 0
+                Note {
+                    visible: win.pinned && root.on && root.found.length === 0
                     text: root.adapter && root.adapter.discovering ? "searching…" : "nothing found"
-                    color: Theme.dim
-                    Layout.leftMargin: 6
                 }
             }
         }

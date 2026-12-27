@@ -3,6 +3,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
+import "controls"
 
 // SUPER+A: ask what should change; Enter opens the tiled session where Claude works
 // (hypr-ai, through ai-session.sh). Up/Down walk through earlier sessions, with their last chats and changes
@@ -123,9 +124,14 @@ Scope {
 
     component Card: Rectangle {
         color: Theme.bg
-        border.color: Theme.line
+        border.color: Theme.border
         border.width: 1
-        radius: 8
+    }
+
+    // the buttons are for the mouse: the keyboard stays in the box, which has a key for each
+    component BoxBtn: Btn {
+        activeFocusOnTab: false
+        onClicked: input.forceActiveFocus()
     }
 
     PanelWindow {
@@ -140,25 +146,40 @@ Scope {
         // the preview of an earlier session, or the question about uncommitted changes
         Card {
             visible: root.old !== null || root.pending !== null
-            anchors { left: parent.left; right: parent.right; bottom: box.top; bottomMargin: 8 }
-            height: card.implicitHeight + 28
+            anchors { left: parent.left; right: parent.right; bottom: box.top; bottomMargin: Theme.s }
+            height: card.implicitHeight + 2 * Theme.l
 
             ColumnLayout {
                 id: card
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
-                spacing: 8
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.l }
+                spacing: Theme.s
 
                 RowLayout {
-                    spacing: 10
+                    spacing: Theme.m
                     Label {
                         Layout.fillWidth: true
                         color: Theme.accent
                         text: root.pending ? root.changes.length + " uncommitted file" + (root.changes.length > 1 ? "s" : "")
                             : root.old?.ai ? "✦ SUPER+A session" : "started by hand"
                     }
+                    IconBtn {
+                        visible: !root.pending
+                        icon: Icons.chevronUp
+                        iconSize: 12
+                        activeFocusOnTab: false
+                        enabled: root.pos > 0
+                        onClicked: { root.recall(-1); input.forceActiveFocus() }
+                    }
                     Label {
                         visible: !root.pending
                         text: (root.pos + 1) + " / " + root.history.length
+                    }
+                    IconBtn {
+                        visible: !root.pending
+                        icon: Icons.chevronDown
+                        iconSize: 12
+                        activeFocusOnTab: false
+                        onClicked: { root.recall(1); input.forceActiveFocus() }
                     }
                 }
                 Label {
@@ -185,7 +206,7 @@ Scope {
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: Theme.xs
                         Label {
                             Layout.fillWidth: true
                             color: Theme.bright
@@ -193,7 +214,7 @@ Scope {
                         }
                         Label {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 16
+                            Layout.leftMargin: Theme.l
                             wrapMode: Text.Wrap
                             maximumLineCount: index === (root.old?.turns.length ?? 0) - 1 ? 4 : 2
                             text: modelData.a || "no reply"
@@ -207,20 +228,45 @@ Scope {
                     implicitHeight: 1
                     color: Theme.line
                 }
-                Label {
+                // its commits, three of them, the picked one among them
+                ColumnLayout {
                     id: changed
-                    visible: !root.pending && text !== ""
+                    visible: !root.pending && (commitList.count > 0 || files.text !== "")
                     Layout.fillWidth: true
-                    color: Theme.accent
-                    text: {
-                        const c = root.old?.commits ?? []
-                        const f = root.old?.files ?? []
-                        const from = Math.max(0, Math.min(root.sel - 1, c.length - 3)) // three, the picked one among them
-                        const lines = c.slice(from, from + 3).map((x, i) => (from + i === root.sel ? "▶ " : "● ")
-                            + x.s + (x.reverted ? "  (reverted)" : ""))
-                        if (c.length > 3) lines.push("  " + c.length + " commits")
-                        if (f.length) lines.push("✎ " + f.join(", "))
-                        return lines.join("\n")
+                    spacing: 0
+                    readonly property var commits: root.old?.commits ?? []
+                    readonly property int from: Math.max(0, Math.min(root.sel - 1, commits.length - 3))
+                    Repeater {
+                        id: commitList
+                        model: root.pending ? [] : changed.commits.slice(changed.from, changed.from + 3)
+                        delegate: ListRow {
+                            required property var modelData
+                            required property int index
+                            readonly property int at: changed.from + index
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.xl
+                            indent: Theme.s
+                            activeFocusOnTab: false
+                            enabled: !modelData.reverted
+                            text: (at === root.sel ? "▶ " : "● ") + modelData.s + (modelData.reverted ? "  (reverted)" : "")
+                            textColor: at === root.sel ? Theme.bright : Theme.accent
+                            color: at === root.sel || hot ? Theme.raised : "transparent"
+                            onClicked: { root.sel = at === root.sel ? -1 : at; input.forceActiveFocus() }
+                        }
+                    }
+                    Label {
+                        visible: changed.commits.length > 3
+                        Layout.leftMargin: Theme.s
+                        color: Theme.accent
+                        text: changed.commits.length + " commits"
+                    }
+                    Label {
+                        id: files
+                        visible: text !== ""
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Theme.s
+                        color: Theme.accent
+                        text: (root.old?.files ?? []).length ? "✎ " + root.old.files.join(", ") : ""
                     }
                 }
                 Label {
@@ -229,10 +275,13 @@ Scope {
                     color: Theme.bright
                     text: root.changes.slice(0, 7).join("\n") + (root.changes.length > 7 ? "\n…" : "")
                 }
-                Label {
+                RowLayout {
                     visible: root.pending !== null
-                    Layout.fillWidth: true
-                    text: "Enter  commit them (default)    S  stash them    Esc  back"
+                    Layout.alignment: Qt.AlignRight
+                    spacing: Theme.s
+                    BoxBtn { text: "Back"; onClicked: root.pending = null }
+                    BoxBtn { text: "Stash"; onClicked: root.answer("stash") }
+                    BoxBtn { text: "Commit"; lit: true; onClicked: root.answer("commit") }
                 }
             }
         }
@@ -243,45 +292,66 @@ Scope {
             height: 64
 
             RowLayout {
-                anchors { fill: parent; margins: 14 }
-                spacing: 10
+                anchors { fill: parent; margins: Theme.m }
+                spacing: Theme.m
                 Text {
+                    Layout.leftMargin: Theme.s
                     text: root.old ? "↺" : "✦"
                     color: Theme.accent
                     font.family: Theme.font
                     font.pixelSize: Theme.fontSize + 5
                 }
-                TextInput {
-                    id: input
+                // sunken: type here. An own TextInput: it is read only while asking, and takes Tab, the arrows and S
+                Field {
                     Layout.fillWidth: true
-                    color: root.pending ? Theme.dim : Theme.bright
-                    font.family: Theme.font
-                    font.pixelSize: Theme.fontSize + 3
-                    focus: true
-                    readOnly: root.pending !== null
-                    clip: true
-                    selectionColor: Theme.accent
-                    onAccepted: root.submit()
-                    Keys.onEscapePressed: {
-                        if (root.pending) root.pending = null
-                        else root.open = false
-                    }
-                    Keys.onTabPressed: if (!root.pending) root.pick()
-                    Keys.onUpPressed: root.recall(-1)
-                    Keys.onDownPressed: root.recall(1)
-                    Keys.onPressed: event => {
-                        if (root.pending && event.key === Qt.Key_S) { root.answer("stash"); event.accepted = true }
-                    }
-                    Text {
-                        visible: input.text === ""
-                        text: root.old ? "reply in this session…" : "what should change?"
-                        color: Theme.dim
-                        font: input.font
+                    Layout.fillHeight: true
+                    editing: input.activeFocus && root.pending === null
+                    TextInput {
+                        id: input
+                        anchors { left: parent.left; right: parent.right; margins: Theme.m; verticalCenter: parent.verticalCenter }
+                        color: root.pending ? Theme.dim : Theme.bright
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize + 3
+                        focus: true
+                        readOnly: root.pending !== null
+                        clip: true
+                        selectionColor: Theme.accent
+                        selectedTextColor: Theme.accentInk
+                        onAccepted: root.submit()
+                        Keys.onEscapePressed: {
+                            if (root.pending) root.pending = null
+                            else root.open = false
+                        }
+                        Keys.onTabPressed: if (!root.pending) root.pick()
+                        Keys.onUpPressed: root.recall(-1)
+                        Keys.onDownPressed: root.recall(1)
+                        Keys.onPressed: event => {
+                            if (root.pending && event.key === Qt.Key_S) { root.answer("stash"); event.accepted = true }
+                        }
+                        Text {
+                            visible: input.text === ""
+                            text: root.old ? "reply in this session…" : "what should change?"
+                            color: Theme.dim
+                            font: input.font
+                        }
                     }
                 }
-                Label {
-                    text: !root.old ? "↑ history" : input.text !== "" ? "Enter sends" : root.commit ? "Enter reverts"
-                        : (root.old.commits.some(c => !c.reverted) ? "Tab revert · " : "") + "Enter reopens"
+                // to the earlier sessions, from the line being typed
+                IconBtn {
+                    visible: !root.old && !root.pending && root.history.length > 0
+                    icon: Icons.chevronUp
+                    iconSize: 12
+                    activeFocusOnTab: false
+                    onClicked: { root.recall(-1); input.forceActiveFocus() }
+                }
+                // what Enter does
+                BoxBtn {
+                    visible: !root.pending
+                    text: !root.old || input.text !== "" ? "Send" : root.commit ? "Revert" : "Reopen"
+                    enabled: root.old !== null || input.text !== ""
+                    lit: enabled
+                    tone: Theme.text
+                    onClicked: root.submit()
                 }
             }
         }
@@ -289,14 +359,14 @@ Scope {
         // totals, under the box
         Card {
             visible: root.sessions.length > 0
-            anchors { top: box.bottom; topMargin: 8; horizontalCenter: parent.horizontalCenter }
-            width: stats.implicitWidth + 28
-            height: stats.implicitHeight + 12
+            anchors { top: box.bottom; topMargin: Theme.s; horizontalCenter: parent.horizontalCenter }
+            width: stats.implicitWidth + 2 * Theme.l
+            height: stats.implicitHeight + 2 * Theme.s
 
             RowLayout {
                 id: stats
                 anchors.centerIn: parent
-                spacing: 18
+                spacing: Theme.l
                 Label { text: "✦ " + root.made }
                 Label { text: "◷ " + (root.secs < 3600 ? Math.round(root.secs / 60) + " min" : (root.secs / 3600).toFixed(1) + " h") + " with Claude Code" }
                 Label { text: root.commits + " commit" + (root.commits === 1 ? "" : "s") }

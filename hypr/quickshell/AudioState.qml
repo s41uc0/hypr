@@ -19,10 +19,9 @@ import QtQml
 Scope {
     id: root
     property bool panelOpen: false
-    // which popup is open in the panel: "", "mic", "new", "<output>:root", "<output>:add"
-    property string menu: ""
+    property string tab: "system"      // the output the panel shows (remembered)
+    onTabChanged: saveSoon.restart()
     onPanelOpenChanged: {
-        menu = ""
         if (panelOpen) refresh()
         else speaking = false
     }
@@ -94,12 +93,33 @@ Scope {
     }
     function setDuckDefault(pct) { mutate(c => { c.duckDefault = Math.max(0, Math.min(100, pct)) }) }
     // a program removed from the system output is only hidden there, or it would join again the next time it plays
+    property var removed: null          // { oid, index, ch, label }: the last one removed, offered back for 6 s
+    Timer { id: forget; interval: 6000; onTriggered: root.removed = null }
     function removeChannel(oid, cid) {
+        const out = outById(oid)
+        const index = out ? out.channels.findIndex(x => x.id === cid) : -1
+        if (index < 0) return
+        const was = out.channels[index]
+        removed = { oid: oid, index: index, ch: Object.assign({}, was), label: chLabel(was) }
+        forget.restart()
         mutate(c => {
             const o = pick(c, oid)
             const ch = o.channels.find(x => x.id === cid)
             if (ch && oid === "system" && ch.kind === "app") ch.hidden = true
             else o.channels = o.channels.filter(x => x.id !== cid)
+        })
+    }
+    // put it back where it was, with its settings
+    function restoreRemoved() {
+        const r = removed
+        removed = null
+        // an output that was a channel may be gone by now, or feed this one in the meantime
+        if (!r || !outById(r.oid) || (r.ch.kind === "out" && r.ch.key !== "system" && (!outById(r.ch.key) || feeds(r.oid, r.ch.key)))) return
+        mutate(c => {
+            const o = pick(c, r.oid)
+            const old = o.channels.find(x => x.kind === r.ch.kind && x.key === r.ch.key)
+            if (old) delete old.hidden
+            else o.channels.splice(r.index, 0, r.ch)
         })
     }
     function setChannel(oid, cid, patch) {
@@ -136,6 +156,7 @@ Scope {
                         c.duckDefault = pct(c.duckDefault === undefined ? 50 : c.duckDefault)
                         c.duckUnit = "pct"
                     }
+                    if (typeof d.tab === "string") root.tab = d.tab
                     root.cfg = c; root.rebuild(); root.listKey = ""; root.refresh()
                     // a cast that was running when the shell went away is over: undo what it hid and muted
                     const back = (d.castHidden || []), unmute = (d.castMuted || [])
@@ -144,7 +165,7 @@ Scope {
             } catch (e) {}
         }
     }
-    Timer { id: saveSoon; interval: 400; onTriggered: store.setText(JSON.stringify({ v: 2, cfg: root.cfg, castHidden: root.castHidden, castMuted: root.castMuted })) }
+    Timer { id: saveSoon; interval: 400; onTriggered: store.setText(JSON.stringify({ v: 2, tab: root.tab, cfg: root.cfg, castHidden: root.castHidden, castMuted: root.castMuted })) }
 
     // ---- what PipeWire has -------------------------------------------------------------------------------
     property var byName: ({})       // every node by node.name

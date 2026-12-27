@@ -25,8 +25,27 @@ Item {
     property string castName: ""
     property string castKey: ""        // kind + addr of the device
     readonly property bool casting: castKey !== ""
-    property string status: ""          // last message (preparing, errors)
-    property bool preparing: false
+    property string status: ""          // last message (errors)
+    property bool live: false           // cast.py said it is casting; until then the cast is connecting
+    readonly property bool connecting: casting && !live
+    readonly property bool preparing: connecting   // the mixer's name for it
+    readonly property bool castingAudio: casting && castSource.startsWith("audio:")
+    // what is being sent, in words (the panel's card)
+    readonly property string castWhat: {
+        const at = castSource.indexOf(":"), kind = castSource.slice(0, at), src = castSource.slice(at + 1)
+        if (kind === "audio") return sourceName(src) + (npPlayer && npPlayer.trackTitle ? " · " + npPlayer.trackTitle : "")
+        if (kind === "monitor") return "new screen, " + monitorSize.replace("x", " × ")
+        return Quickshell.screens.length > 1 ? "screen " + src : "this screen"
+    }
+    function sourceName(src) { return src === "" ? "System output" : ((AudioState.outById(src.slice(9)) || {}).name || src) }
+
+    // the volume of the TV itself (Chromecast only): -1 until the device has told it. Sent only when the user changes it.
+    property real tvVolume: -1
+    property bool tvMuted: false
+    function setTvVolume(v) { if (tvVolume < 0) return; tvVolume = Math.max(0, Math.min(1, v)); volumeSoon.start() }
+    function toggleTvMute() { if (tvVolume < 0) return; tvMuted = !tvMuted; caster.write(JSON.stringify({ cmd: "mute", muted: tvMuted }) + "\n") }
+    // at most one volume command per 150 ms while the slider is dragged
+    Timer { id: volumeSoon; interval: 150; onTriggered: if (caster.running && root.tvVolume >= 0) caster.write(JSON.stringify({ cmd: "volume", level: root.tvVolume }) + "\n") }
 
     property string mode: "screen"     // screen | monitor | audio (the mixer is for audio)
     property string source: Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""   // audio: "" (system output) or a mixer output node; screen: output name
@@ -34,25 +53,25 @@ Item {
     property bool metadata: true       // what is playing (title, cover, ...) on the receiver of an audio cast
     property bool spectro: true        // the spectrogram on the receiver of an audio cast (switched live)
 
-    // The cast panel and the display panel share a place under the bar: one of them at most. which: "cast" | "displays"
+    // The cast panel and the display panel: one of them at most (each closes the other). which: "cast" | "displays"
     function show(which) {
-        if (which === "cast") { prepare(); DisplayState.panelOpen = false; panelOpen = true }
-        else { panelOpen = false; DisplayState.panelOpen = true }
+        if (which === "cast") panelOpen = true
+        else DisplayState.panelOpen = true
     }
-    function toggle() { if (panelOpen) panelOpen = false; else show("cast") }
-    // the bar icon: cast with one screen or while casting, else the displays (the two have tabs then)
-    function toggleFromBar() {
-        if (panelOpen || DisplayState.panelOpen) { panelOpen = false; DisplayState.panelOpen = false }
-        else show(casting || !DisplayState.multi ? "cast" : "displays")
-    }
-    // the panel opens on a screen as what to send (unless a cast is running), one that is there
+    function toggle() { panelOpen = !panelOpen }
+    // the panel opens on the type used last, with a source that is there
     function prepare() {
-        if (casting) return
-        if (mode === "audio") mode = "screen"
         if (mode === "screen" && !Quickshell.screens.some(s => s.name === source)) source = Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
+        if (mode === "audio" && source !== "" && !AudioState.cfg.outputs.some(o => "hypr_out_" + o.id === source)) source = ""
+    }
+    // what to send, chosen in the panel: audio starts at the system output, a screen at the first one
+    function setMode(m) {
+        if (m === mode) return
+        mode = m
+        source = m === "screen" && Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
     }
     function scan() { if (!scanning) { scanning = true; scanner.running = true } }
-    onPanelOpenChanged: if (panelOpen) scan()
+    onPanelOpenChanged: if (panelOpen) { DisplayState.panelOpen = false; prepare(); scan() }
     Connections { target: AudioState; function onPanelOpenChanged() { if (AudioState.panelOpen) root.scan() } }
 
     readonly property string spec: mode === "audio" ? "audio:" + source : mode === "screen" ? "screen:" + source : "monitor:" + monitorSize
@@ -64,7 +83,7 @@ Item {
     property var castDev: null          // the device of the running cast
     // another audio channel to the device that is cast to now (the channel pills and the mixer's "cast here" button)
     function castHere(src) {
-        if (!casting || !castDev || mode !== "audio" || !castSource.startsWith("audio:")) { source = src; return }
+        if (!castingAudio || !castDev) { if (mode === "audio") source = src; return }
         mode = "audio"; source = src; start(castDev)
     }
     function start(d) {
@@ -88,7 +107,7 @@ Item {
     }
     function startNow(d) {
         castDev = d
-        castName = d.name; castKey = d.kind + d.addr; status = ""
+        castName = d.name; castKey = d.kind + d.addr; status = ""; live = false; tvVolume = -1
         caster.command = ["sh", Quickshell.shellPath("cast.sh"), "start", d.kind, d.name, d.addr, String(d.port), spec].concat(d.control ? [d.control] : [])
         castOid = mode === "audio" && source.startsWith("hypr_out_") ? source.slice(9) : ""
         if (castOid !== "") AudioState.castMute(castOid, true)
@@ -97,7 +116,14 @@ Item {
         if (mode !== "audio") { AudioState.castRedirect = true; startSoon.restart() } else caster.running = true
     }
     function stop() {
+        const unstarted = startSoon.running    // a screen cast that waits for its sound: there is no process to end
         startSoon.stop(); caster.running = false; AudioState.castRedirect = false
+        if (unstarted) ended()
+        else if (nextDev) nextStart.restart()
+    }
+    function ended() {
+        castKey = ""; castName = ""; castSource = ""; live = false; tvVolume = -1; volumeSoon.stop()
+        AudioState.castRedirect = false; AudioState.castMute("", false); castOid = ""
         if (nextDev) nextStart.restart()
     }
     // the cast that ends needs a moment to let go of the port (only 8080 is open in the firewall) before the next one starts
@@ -126,7 +152,7 @@ Item {
         onRunningChanged: if (!running) { root.pairing = null }
     }
 
-    // the toggles of the receiver page are remembered: kept in the state dir (also across restarts and reboots)
+    // the toggles of the receiver page and the type of cast are remembered: kept in the state dir (also across restarts and reboots)
     property bool loaded: false
     FileView {
         id: prefs
@@ -137,6 +163,7 @@ Item {
                 const d = JSON.parse(text())
                 if (typeof d.spectro === "boolean") root.spectro = d.spectro
                 if (typeof d.metadata === "boolean") root.metadata = d.metadata
+                if (["screen", "monitor", "audio"].includes(d.mode) && !root.casting) root.setMode(d.mode)
             } catch (e) {}
             root.loaded = true
         }
@@ -144,7 +171,8 @@ Item {
     }
     onSpectroChanged: if (loaded) saveSoon.restart()
     onMetadataChanged: if (loaded) saveSoon.restart()
-    Timer { id: saveSoon; interval: 300; onTriggered: prefs.setText(JSON.stringify({ spectro: root.spectro, metadata: root.metadata })) }
+    onModeChanged: if (loaded) saveSoon.restart()
+    Timer { id: saveSoon; interval: 300; onTriggered: prefs.setText(JSON.stringify({ spectro: root.spectro, metadata: root.metadata, mode: root.mode })) }
 
     Process {
         id: scanner
@@ -156,11 +184,11 @@ Item {
     }
     // What is playing in the channel that is cast (MPRIS), for the receiver page: the output's own programs, or for the system
     // output the programs that run; the one that plays wins. Sent to cast.py as a json line whenever it changes.
-    readonly property string npChannel: mode !== "audio" || !casting ? "" : castOid === "" ? "System output" : ((AudioState.outById(castOid) || {}).name || "")
+    readonly property string npChannel: !castingAudio ? "" : castOid === "" ? "System output" : ((AudioState.outById(castOid) || {}).name || "")
     // Who is really sounding in the cast channel: the level of every program of it (above -50 dB, held for 1.5 s). The player's
     // data is only shown when it is the source: a playing player, or a paused one while nothing else in the channel sounds.
     readonly property var npKeys: {
-        if (!casting || mode !== "audio") return []
+        if (!castingAudio) return []
         const o = castOid === "" ? AudioState.cfg.system : AudioState.outById(castOid)
         return o ? o.channels.filter(ch => ch.kind === "app").map(ch => ch.key) : []
     }
@@ -177,7 +205,7 @@ Item {
         }
     }
     Timer {
-        interval: 250; running: root.casting && root.mode === "audio"; repeat: true
+        interval: 250; running: root.castingAudio; repeat: true
         onTriggered: {
             const now = Date.now(), act = []
             for (const n of root.npNodes) if (now - (root.npLevels[n.id] || 0) < 1500) { const k = AudioState.appName(n); if (!act.includes(k)) act.push(k) }
@@ -211,12 +239,19 @@ Item {
     Process {
         id: caster
         stdinEnabled: true
-        stdout: SplitParser { onRead: data => { root.preparing = false; if (data.startsWith("error")) root.status = data } }
+        stdout: SplitParser {
+            onRead: data => {
+                if (data.startsWith("casting")) root.live = true
+                else if (data.startsWith("error")) root.status = data
+                else if (data.startsWith("volume ")) {
+                    if (volumeSoon.running) return   // the user's own change is on its way
+                    const f = data.split(" ")
+                    root.tvVolume = Number(f[1]); root.tvMuted = f[2] === "1"
+                }
+            }
+        }
         stderr: SplitParser { onRead: data => { if (data.trim() !== "") root.status = data } }
-        onRunningChanged: { if (running) root.sendNp(); if (!running) { root.castKey = ""; root.castName = ""; root.castSource = ""; AudioState.castRedirect = false; AudioState.castMute("", false); root.castOid = ""
-            if (root.nextDev) nextStart.restart() } }
+        onRunningChanged: if (running) root.sendNp(); else root.ended()
     }
-    // the first start builds its dependencies
-    onCastKeyChanged: preparing = castKey !== ""
     Timer { interval: 600000; running: root.panelOpen; repeat: true; onTriggered: root.scan() }
 }

@@ -4,7 +4,11 @@ singleton BarColors BarColors.qml
 singleton SpectrumState SpectrumState.qml
 BarBackground BarBackground.qml
 BarBackdrop BarBackdrop.qml
-Stat Stat.qml
+BarItem BarItem.qml
+BarMedia BarMedia.qml
+singleton BatteryState BatteryState.qml
+BatteryPanel BatteryPanel.qml
+PowerModes PowerModes.qml
 MonoIcon MonoIcon.qml
 StatIcon StatIcon.qml
 Notifications Notifications.qml

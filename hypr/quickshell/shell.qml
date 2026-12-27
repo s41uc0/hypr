@@ -18,6 +18,7 @@ ShellRoot {
     AudioPanel {}
     ProgressPanel {}
     CalendarPanel {}
+    BatteryPanel {}
     Top2000Panel {}
     SongPanel {}
     DisplayPanel {}

@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Wayland
 import QtQuick
+import "controls"
 
 // A screen change on trial (DisplayState): "Keep it" or "Revert" at the bottom of every screen, so it can
 // be answered whichever of them still shows a picture. With the panel closed it takes the keyboard:
@@ -42,9 +43,9 @@ Variants {
             Row {
                 id: buttons
                 anchors.centerIn: parent
-                spacing: 8
-                PanelButton { width: 140; implicitHeight: 32; activeFocusOnTab: false; text: "Keep it"; onClicked: DisplayState.keep() }
-                PanelButton { width: 140; implicitHeight: 32; activeFocusOnTab: false; text: "Revert · " + DisplayState.secondsLeft + " s"; onClicked: DisplayState.revert() }
+                spacing: Theme.s
+                Btn { width: 160; activeFocusOnTab: false; text: "Go back · " + DisplayState.secondsLeft + " s"; onClicked: DisplayState.revert() }
+                Btn { width: 160; activeFocusOnTab: false; lit: true; text: "Keep it"; onClicked: DisplayState.keep() }
             }
         }
     }

@@ -108,7 +108,8 @@ Scope {
     Timer { id: restoreSoon; interval: 2000; onTriggered: root.restore() }
     Timer { id: rearrange; interval: 1000; onTriggered: Quickshell.execDetached(["hyprctl", "eval", "arrange_workspaces()"]) }
     Component.onCompleted: root.refresh()
-    onPanelOpenChanged: if (panelOpen) root.refresh()
+    // the display panel and the cast panel: one of them at most
+    onPanelOpenChanged: if (panelOpen) { CastState.panelOpen = false; root.refresh() }
 
     FileView {
         id: store
@@ -453,17 +454,23 @@ Scope {
 
     function toggle(name) { apply({ [name]: { disabled: !find(name).disabled, mirror: "" } }) }
 
-    function cycleMode(name, dir) {
-        const m = find(name)
-        const i = m.modes.indexOf(m.mode)
-        const next = m.modes[(i + dir + m.modes.length) % m.modes.length]
-        apply({ [name]: { mode: next } })
-    }
+    function setMode(name, mode) { apply({ [name]: { mode: mode } }) }
 
     function setScale(name, s) { apply({ [name]: { scale: Math.max(0.5, Math.min(3, Math.round(s * 100) / 100)) } }) }
 
     // quarter turns: 0 normal, 1 on its side, 2 upside down, 3 on its other side
     function rotate(name) { apply({ [name]: { transform: (find(name).transform + 1) % 4 } }) }
+
+    // the arrow keys on the map: left and right change places with the neighbour, up and down put the
+    // screen above or below the one next to it
+    function nudge(name, dx, dy) {
+        if (dx !== 0) { move(name, dx); return }
+        const me = find(name)
+        const others = placed.filter(o => o.name !== name)
+        if (!me || others.length === 0) return
+        const o = others.reduce((a, b) => Math.abs(b.x - me.x) < Math.abs(a.x - me.x) ? b : a)
+        drop(name, o.x, dy < 0 ? o.y - logicalHeight(me) : o.y + logicalHeight(o))
+    }
 
     function move(name, dir) {
         const order = monitors.map(m => m.name)

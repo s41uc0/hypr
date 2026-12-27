@@ -53,7 +53,7 @@ Item {
         colorizationColor: root.color
         // a soft dark edge, so the logo keeps its shape on a light bar
         shadowEnabled: true
-        shadowColor: "#000000"
+        shadowColor: "black"
         shadowOpacity: 0.55
         shadowBlur: 0.5
         shadowVerticalOffset: 1

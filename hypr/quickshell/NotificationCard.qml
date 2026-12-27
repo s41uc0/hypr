@@ -1,6 +1,7 @@
 import Quickshell.Services.Notifications
 import QtQuick
 import QtQuick.Layouts
+import "controls"
 
 // One notification: summary, body, clickable action buttons, a close button.
 Rectangle {
@@ -34,43 +35,48 @@ Rectangle {
             .trim()
     }
 
-    implicitHeight: col.implicitHeight + 24
-    color: Theme.bgAlt
-    border.color: current ? Theme.accent : (notif.urgency === NotificationUrgency.Critical ? Theme.bright : Theme.line)
-    border.width: current ? 2 : 1
+    readonly property bool critical: notif.urgency === NotificationUrgency.Critical
 
+    implicitHeight: col.implicitHeight + 2 * Theme.l
+    color: hover.hovered ? Qt.lighter(Theme.bgAlt, 1.08) : Theme.bgAlt
+    border.color: current ? Theme.accent : critical ? Theme.bad : popup ? Theme.accent : Theme.line
+    border.width: current || critical ? 2 : 1
+
+    // critical: a bar down the left side too, so it is not only the colour
+    Rectangle {
+        visible: card.critical
+        width: Theme.xs
+        height: parent.height
+        color: Theme.bad
+    }
+    HoverHandler { id: hover }
     MouseArea {
         anchors.fill: parent
         onClicked: card.opened()
     }
 
+    IconBtn {
+        anchors { top: parent.top; right: parent.right; margins: Theme.s }
+        icon: Icons.close
+        iconSize: 13
+        onClicked: card.notif.dismiss()
+    }
+
     ColumnLayout {
         id: col
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-        spacing: 6
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.l }
+        spacing: Theme.s
 
-        RowLayout {
+        Text {
             Layout.fillWidth: true
-            Text {
-                Layout.fillWidth: true
-                text: card.plain(card.notif.summary)
-                textFormat: Text.PlainText
-                color: Theme.bright
-                font.family: Theme.font
-                font.pixelSize: Theme.fontSize
-                font.bold: true
-                elide: Text.ElideRight
-            }
-            Text {
-                text: "✕"
-                color: Theme.dim
-                font.family: Theme.font
-                font.pixelSize: Theme.fontSize
-                MouseArea {
-                    anchors { fill: parent; margins: -6 }
-                    onClicked: card.notif.dismiss()
-                }
-            }
+            Layout.rightMargin: Theme.xl
+            text: card.plain(card.notif.summary)
+            textFormat: Text.PlainText
+            color: Theme.bright
+            font.family: Theme.font
+            font.pixelSize: Theme.fontSize
+            font.bold: true
+            elide: Text.ElideRight
         }
         Text {
             Layout.fillWidth: true
@@ -79,54 +85,35 @@ Rectangle {
             textFormat: Text.PlainText
             color: Theme.text
             font.family: Theme.font
-            font.pixelSize: Theme.fontSize - 1
+            font.pixelSize: Theme.fontSize
             wrapMode: Text.Wrap
             maximumLineCount: card.expanded ? 1000 : (card.popup ? 3 : 4)
             elide: Text.ElideRight
             onTruncatedChanged: if (truncated) card.canExpand = true
         }
-        Text {
-            Layout.fillWidth: true
+        // show more / less
+        IconBtn {
             visible: card.canExpand
-            text: card.expanded ? "show less" : "show more"
-            color: Theme.accent
-            font.family: Theme.font
-            font.pixelSize: Theme.fontSize - 1
-            MouseArea {
-                anchors { fill: parent; margins: -4 }
-                onClicked: card.expanded = !card.expanded
-            }
+            Layout.alignment: Qt.AlignHCenter
+            icon: card.expanded ? Icons.chevronUp : Icons.chevronDown
+            iconSize: 12
+            implicitWidth: Theme.xxl
+            implicitHeight: Theme.xl
+            onClicked: card.expanded = !card.expanded
         }
         Flow {
             Layout.fillWidth: true
             visible: card.notif.actions.some(a => a.text.trim() !== "" && a.identifier !== "default")
-            Layout.topMargin: 4
-            spacing: 8
+            Layout.topMargin: Theme.xs
+            spacing: Theme.s
             Repeater {
                 model: card.notif.actions
-                delegate: Rectangle {
-                    id: btn
+                delegate: Btn {
                     required property var modelData
                     visible: modelData.text.trim() !== "" && modelData.identifier !== "default"
-                    width: Math.max(label.implicitWidth + 28, 72)
-                    height: label.implicitHeight + 12
-                    radius: 4
-                    color: area.pressed ? Theme.text : (area.containsMouse ? Theme.accent : Theme.line)
-                    Behavior on color { ColorAnimation { duration: 100 } }
-                    Text {
-                        id: label
-                        anchors.centerIn: parent
-                        text: btn.modelData.text
-                        color: area.containsMouse ? Theme.bg : Theme.bright
-                        font.family: Theme.font
-                        font.pixelSize: Theme.fontSize - 1
-                    }
-                    MouseArea {
-                        id: area
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: { btn.modelData.invoke(); card.closed() }
-                    }
+                    width: Math.min(implicitWidth, col.width)
+                    text: modelData.text
+                    onClicked: { modelData.invoke(); card.closed() }
                 }
             }
         }

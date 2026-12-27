@@ -272,6 +272,7 @@ HITS = []
 SRC = {"mode": None, "gen": 0}   # the channel being cast, changed live by the shell ({"cmd": "source", "mode": ...}); gen counts the changes
 NP = {}      # what is playing in the channel that is cast (MPRIS), sent by the shell on stdin: {title, artist, album, art, playing, pos, len}
 ART = {}     # the cover of it: {url, data, type}
+TV = {}      # "cast": the connected Chromecast, for its volume ({"cmd": "volume"} / {"cmd": "mute"} on stdin)
 SYNC = {}   # when the capture of the newest mp3 stream began (epoch seconds): the page lines the spectrogram up with it
 
 def video_codec(mode="screen"):
@@ -726,8 +727,30 @@ def serve(mode, dev=None, ip="0.0.0.0", use_hls=False, fmp4=False, allow=None):
     return srv, ctype
 
 
+def tv_command(d):
+    """the user changed the TV's own volume in the panel; nothing else ever sets it"""
+    cast = TV.get("cast")
+    if cast is None: return
+    try:
+        if d["cmd"] == "volume": cast.set_volume(max(0.0, min(1.0, float(d["level"]))))
+        else: cast.set_volume_muted(bool(d["muted"]))
+    except Exception as e:
+        print("error: volume:", e, file=sys.stderr, flush=True)
+
+
+class TvStatus:
+    """tells the shell the TV's volume: a line "volume LEVEL MUTED" now and on every change"""
+    last = None
+    def new_cast_status(self, st):
+        if st is None or st.volume_level is None: return
+        line = f"volume {st.volume_level:.3f} {int(bool(st.volume_muted))}"
+        if line != self.last:
+            self.last = line
+            print(line, flush=True)
+
+
 def np_reader():
-    """the shell writes one json line per change of what is playing; the cover is fetched here (a file or a web address)"""
+    """the shell writes one json line per change of what is playing (and its commands); the cover is fetched here (a file or a web address)"""
     def fetch_art(url):
         try:
             if url.startswith("file://"):
@@ -746,6 +769,9 @@ def np_reader():
             continue
         if d.get("cmd") == "source":   # another channel is cast: the page reconnects its streams (it sees gen change in /np)
             SRC["mode"] = d.get("mode"); SRC["gen"] += 1; NP["gen"] = SRC["gen"]
+            continue
+        if d.get("cmd") in ("volume", "mute"):
+            tv_command(d)
             continue
         art = d.get("art") or ""
         if art and art != ART.get("url"):
@@ -789,6 +815,10 @@ def start(kind, name, addr, port, mode, arg):
             import pychromecast
             cast = pychromecast.get_chromecast_from_host((addr, port, None, None, name))
             cast.wait(timeout=15)
+            TV["cast"] = cast
+            report = TvStatus()
+            cast.register_status_listener(report)
+            report.new_cast_status(cast.status)
             if own:
                 # our own registered receiver app when there is an app id (no DashCast boot screen), else DashCast
                 app_id = ""
@@ -848,8 +878,11 @@ def start(kind, name, addr, port, mode, arg):
                     task = asyncio.ensure_future(atv.stream.stream_file(url))
                 else:
                     task = asyncio.ensure_future(atv.stream.play_url(url))
+                ticks = 0
                 while not stop.is_set() and not task.done():
                     await asyncio.sleep(0.5)
+                    ticks += 1
+                    if ticks == 4: print("casting", url, flush=True)   # still running after 2 s: it plays (the shell shows it as live)
                 if not task.done(): task.cancel()
                 try: await atv.remote_control.stop()
                 except Exception: pass

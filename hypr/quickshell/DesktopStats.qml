@@ -13,7 +13,7 @@ PanelWindow {
     property string disk: "-"
 
     anchors { top: true; left: true }
-    margins { top: Theme.barHeight + 12; left: 14 }
+    margins { top: Theme.barHeight + Theme.m; left: Theme.l }
     implicitWidth: col.implicitWidth
     implicitHeight: col.implicitHeight
     color: "transparent"
@@ -39,7 +39,7 @@ PanelWindow {
 
     Column {
         id: col
-        spacing: 8
+        spacing: Theme.s
         Repeater {
             model: [
                 { kind: "cpu", label: "CPU", value: root.cpu + "%", hot: false },
@@ -49,7 +49,7 @@ PanelWindow {
             ]
             delegate: Row {
                 required property var modelData
-                spacing: 8
+                spacing: Theme.s
                 StatIcon { kind: modelData.kind; color: modelData.hot ? Theme.bright : Theme.dim; anchors.verticalCenter: parent.verticalCenter }
                 Text {
                     width: 44

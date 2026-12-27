@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import QtQuick.Layouts
+import "controls"
 
 // Month calendar under the bar (click the time): Monday first, ISO week numbers in the left column.
 Scope {
@@ -14,10 +15,14 @@ Scope {
         id: win
         anchorName: "calendar"
         centered: true
+        hoverable: true
         open: CalendarState.open
         onDismissed: CalendarState.open = false
-        onOpened: { offset = 0; today = new Date(); month.forceActiveFocus() }
-        implicitWidth: 300
+        onPinRequested: CalendarState.open = true
+        onShownChanged: if (shown) { offset = 0; today = new Date() }
+        onOpened: month.forceActiveFocus()
+        padding: Theme.l
+        implicitWidth: 310
         implicitHeight: col.implicitHeight + 2 * padding
 
         property int offset: 0      // months from the current one
@@ -38,7 +43,7 @@ Scope {
         ColumnLayout {
             id: col
             anchors { left: parent.left; right: parent.right; top: parent.top }
-            spacing: 6
+            spacing: Theme.m
 
             // the arrows change the month, whichever button has the focus
             Keys.onPressed: e => {
@@ -50,22 +55,22 @@ Scope {
 
             RowLayout {
                 Layout.fillWidth: true
-                PanelButton { text: "‹"; tone: Theme.accent; fontSize: 18; onClicked: win.offset-- }
-                PanelButton {
+                spacing: Theme.s
+                Btn { square: true; icon: Icons.chevronLeft; onClicked: win.offset-- }
+                Btn {
                     id: month
                     Layout.fillWidth: true
                     text: Qt.formatDate(win.first, "MMMM yyyy")
                     tone: Theme.bright
-                    color: activeFocus && BarAnchor.keyboard ? Theme.bgAlt : "transparent"
                     onClicked: win.offset = 0
                 }
-                PanelButton { text: "›"; tone: Theme.accent; fontSize: 18; onClicked: win.offset++ }
+                Btn { square: true; icon: Icons.chevronRight; onClicked: win.offset++ }
             }
 
             GridLayout {
                 columns: 8
                 columnSpacing: 0
-                rowSpacing: 2
+                rowSpacing: 0
                 Layout.fillWidth: true
 
                 // header row: week column title top left, then the weekdays
@@ -96,12 +101,14 @@ Scope {
                         readonly property bool isToday: !weekCol && d.toDateString() === win.today.toDateString()
                         readonly property bool inMonth: d.getMonth() === win.first.getMonth()
                         Layout.fillWidth: true; Layout.preferredWidth: 1
-                        implicitHeight: 26
+                        implicitHeight: 28
                         color: isToday ? Theme.accent : "transparent"
                         Text {
                             anchors.centerIn: parent
                             text: cell.weekCol ? win.isoWeek(new Date(cell.d.getFullYear(), cell.d.getMonth(), cell.d.getDate() + 3)) : cell.d.getDate()
-                            color: cell.isToday ? Theme.bg : (cell.weekCol ? Theme.dim : (cell.inMonth ? Theme.text : Theme.line))
+                            color: cell.isToday ? Theme.accentInk : cell.weekCol || !cell.inMonth ? Theme.dim : Theme.text
+                            opacity: cell.weekCol || cell.inMonth || cell.isToday ? 1 : 0.55
+                            font.bold: cell.isToday
                             font.family: Theme.font; font.pixelSize: Theme.fontSize
                         }
                     }

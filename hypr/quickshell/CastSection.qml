@@ -1,171 +1,168 @@
 import Quickshell
 import QtQuick
 import QtQuick.Layouts
+import "controls"
 
-// What the cast panel shows: what to send (audio, a screen, a new virtual screen) and the devices to send it to.
+// What the cast panel shows: what is casting (with Stop), what to send (a screen, a new virtual screen,
+// audio) and the devices to send it to. `card`: only what is casting (the hover card).
 ColumnLayout {
     id: section
-    spacing: 8
+    spacing: Theme.m
+    property bool card: false
 
-    // with several screens the display panel and the cast panel are two tabs of one place (DisplayPanel uses this too)
-    component Tabs: Row {
-        id: bar
-        property string current: ""
-        visible: DisplayState.multi
-        spacing: 6
-        // the keyboard starts on the tab that is shown: after the panel has put it on its first control
-        function focusLit() { if (visible) later.start() }
-        Timer {
-            id: later
-            interval: 50
-            onTriggered: { for (let i = 0; i < bar.children.length; i++) if (bar.children[i].lit) bar.children[i].forceActiveFocus() }
-        }
-        Repeater {
-            model: [["displays", "Displays"], ["cast", "Cast"]]
-            delegate: PanelButton {
-                required property var modelData
-                text: modelData[1]
-                lit: bar.current === modelData[0]
-                onClicked: if (!lit) CastState.show(modelData[0])
+    function focusFirst() { if (!CastState.casting) what.focusCurrent() }
+
+    readonly property var kindNames: ({ chromecast: "Chromecast", airplay: "AirPlay", dlna: "DLNA" })
+    readonly property color stateColor: CastState.connecting ? Theme.change : Theme.live
+
+    // what is casting, and where
+    Rectangle {
+        visible: CastState.casting
+        Layout.fillWidth: true
+        implicitHeight: now.implicitHeight + 2 * Theme.m + 3
+        color: Theme.bgAlt
+
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 3; color: section.stateColor }
+
+        ColumnLayout {
+            id: now
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.m }
+            spacing: Theme.m
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.m
+                Icon { path: Icons.cast; size: 26; color: section.stateColor }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    PanelLabel { Layout.fillWidth: true; text: CastState.castName; color: Theme.bright; font.bold: true }
+                    PanelLabel { Layout.fillWidth: true; text: CastState.connecting ? "connecting…" : CastState.castWhat; color: section.stateColor }
+                }
+                Btn { text: "Stop"; onClicked: CastState.stop() }
+            }
+            // the TV's own volume (Chromecast)
+            RowLayout {
+                visible: CastState.tvVolume >= 0
+                Layout.fillWidth: true
+                spacing: Theme.m
+                IconBtn {
+                    icon: Icons.volume(CastState.tvVolume, CastState.tvMuted)
+                    tone: CastState.tvMuted ? Theme.bad : Theme.dim
+                    onClicked: CastState.toggleTvMute()
+                }
+                VolumeSlider {
+                    Layout.fillWidth: true
+                    to: 1
+                    value: Math.max(0, CastState.tvVolume)
+                    muted: CastState.tvMuted
+                    onMoved: v => CastState.setTvVolume(v)
+                    onMuteToggled: CastState.toggleTvMute()
+                }
+                NumberField {
+                    value: Math.round(Math.max(0, CastState.tvVolume) * 100)
+                    suffix: "%"
+                    onCommitted: v => CastState.setTvVolume(v / 100)
+                }
+            }
+            // what the TV shows with an audio cast (switched live)
+            RowLayout {
+                visible: CastState.castingAudio
+                Layout.fillWidth: true
+                Switch { text: "Track"; checked: CastState.metadata; onToggled: CastState.metadata = !CastState.metadata }
+                Item { Layout.fillWidth: true }
+                Switch { text: "Spectrogram"; checked: CastState.spectro; onToggled: CastState.spectro = !CastState.spectro }
             }
         }
-    }
-    function focusFirst() { tabs.focusLit() }
-
-    RowLayout {
-        Layout.fillWidth: true
-        Tabs { id: tabs; current: "cast" }
-        PanelLabel { visible: !DisplayState.multi; text: "Cast"; color: Theme.accent; font.bold: true }
-        Item { Layout.fillWidth: true }
-        PanelButton { id: rescan; text: CastState.scanning ? "searching…" : "↻ rescan"; onClicked: CastState.scan() }
     }
 
     // what to send
-    RowLayout {
+    Segmented {
+        id: what
+        visible: !section.card
         Layout.fillWidth: true
-        spacing: 6
-        Repeater {
-            model: [["screen", "Screen"], ["monitor", "New screen"], ["audio", "Audio"]]
-            delegate: PanelButton {
-                required property var modelData
-                Layout.fillWidth: true
-                text: modelData[1]
-                lit: CastState.mode === modelData[0]
-                onClicked: {
-                    CastState.mode = modelData[0]
-                    CastState.source = modelData[0] === "screen" ? (Quickshell.screens[0] ? Quickshell.screens[0].name : "") : ""
-                }
-            }
-        }
+        fill: true
+        model: [{ id: "screen", text: "Screen" }, { id: "monitor", text: "New screen" }, { id: "audio", text: "Audio" }]
+        current: CastState.mode
+        onPicked: id => CastState.setMode(id)
     }
     // which: the audio source (system output or a mixer output), or which screen when there is a choice
-    Flow {
+    Dropdown {
+        visible: !section.card && (CastState.mode === "audio" || (CastState.mode === "screen" && Quickshell.screens.length > 1))
         Layout.fillWidth: true
-        spacing: 6
-        visible: CastState.mode === "audio" || (CastState.mode === "screen" && Quickshell.screens.length > 1)
-        Repeater {
-            model: CastState.mode === "audio"
-                ? [{ label: "System output", value: "" }].concat(AudioState.cfg.outputs.map(o => ({ label: o.name, value: "hypr_out_" + o.id })))
-                : Quickshell.screens.map(s => ({ label: s.name, value: s.name }))
-            delegate: PanelButton {
-                required property var modelData
-                text: modelData.label
-                fontSize: Theme.fontSize - 2
-                lit: CastState.source === modelData.value
-                onClicked: CastState.mode === "audio" ? CastState.castHere(modelData.value) : CastState.source = modelData.value
-            }
-        }
-    }
-    // audio: the spectrogram and what is playing on the TV (live, also while casting)
-    Flow {
-        visible: CastState.mode === "audio"
-        Layout.fillWidth: true
-        spacing: 6
-        PanelButton {
-            text: "spectrogram: " + (CastState.spectro ? "on" : "off")
-            fontSize: Theme.fontSize - 2
-            lit: CastState.spectro
-            onClicked: CastState.spectro = !CastState.spectro
-        }
-        PanelButton {
-            text: "now playing: " + (CastState.metadata ? "on" : "off")
-            fontSize: Theme.fontSize - 2
-            lit: CastState.metadata
-            onClicked: CastState.metadata = !CastState.metadata
-        }
+        items: CastState.mode === "audio"
+            ? [{ id: "", text: "System output", icon: Icons.speaker }].concat(AudioState.cfg.outputs.map(o => ({ id: "hypr_out_" + o.id, text: o.name, icon: Icons.mix })))
+            : Quickshell.screens.map(s => ({ id: s.name, text: s.name, icon: Icons.display }))
+        current: CastState.source
+        // a running audio cast moves to the picked channel
+        onPicked: id => { if (CastState.mode === "audio") CastState.castHere(id); else CastState.source = id }
     }
 
-    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+    ColumnLayout {
+        visible: !section.card
+        Layout.fillWidth: true
+        spacing: 0
 
-    PanelLabel {
-        visible: CastState.groups.length === 0
-        text: CastState.scanning ? "Looking for devices…" : "No devices"
-        color: Theme.dim
-    }
-    Repeater {
-        model: CastState.groups
-        delegate: RowLayout {
-            required property var modelData
+        ListRow {
             Layout.fillWidth: true
-            spacing: 6
-            PanelLabel { Layout.fillWidth: true; text: modelData.name }
-            Repeater {
-                model: modelData.devs
-                delegate: PanelButton {
-                    required property var modelData
-                    readonly property bool active: CastState.castKey === modelData.kind + modelData.addr
-                    readonly property string kindName: ({ chromecast: "Chromecast", airplay: "AirPlay", dlna: "DLNA" })[modelData.kind]
-                    readonly property bool unpaired: modelData.kind === "airplay" && !modelData.paired
-                    // AirPlay speakers (no video) cannot show a screen
-                    enabled: CastState.mode === "audio" || modelData.video
-                    text: active ? "■ " + kindName : (unpaired ? kindName + " (pair)" : kindName)
-                    fontSize: Theme.fontSize - 2
-                    lit: active
-                    onClicked: active ? CastState.stop() : (unpaired ? CastState.pair(modelData) : CastState.start(modelData))
-                }
+            indent: Theme.s
+            heading: true
+            text: "Devices"
+            detail: CastState.scanning ? "searching…" : CastState.devices.length === 0 ? "none found" : ""
+            IconBtn { icon: Icons.rotate; lit: CastState.scanning; implicitHeight: 24; onClicked: CastState.scan() }
+        }
+        // by index, so a rescan keeps the rows and the focus
+        Repeater {
+            model: CastState.devices.length
+            delegate: ListRow {
+                required property int index
+                readonly property var dev: CastState.devices[index] || ({ name: "", kind: "", addr: "", video: true })
+                readonly property bool active: CastState.castKey === dev.kind + dev.addr
+                readonly property bool unpaired: dev.kind === "airplay" && !dev.paired
+                // AirPlay speakers (no video) cannot show a screen
+                readonly property bool audioOnly: CastState.mode !== "audio" && !dev.video
+                Layout.fillWidth: true
+                indent: Theme.s
+                enabled: active || !audioOnly
+                icon: dev.video ? Icons.tv : Icons.speaker
+                iconColor: active ? section.stateColor : Theme.dim
+                lit: active
+                text: dev.name
+                detail: active ? (CastState.connecting ? "connecting…" : "casting")
+                    : audioOnly ? "audio only" : (unpaired ? "pair · " : "") + (section.kindNames[dev.kind] || "")
+                detailColor: active ? section.stateColor : hot ? Theme.text : Theme.dim
+                onClicked: active ? CastState.stop() : unpaired ? CastState.pair(dev) : CastState.start(dev)
             }
         }
     }
+
     // AirPlay pairing: the PIN the device shows
     RowLayout {
-        visible: CastState.pairing !== null
+        visible: !section.card && CastState.pairing !== null
         Layout.fillWidth: true
-        spacing: 6
+        spacing: Theme.s
         PanelLabel {
             Layout.fillWidth: true; wrapMode: Text.Wrap
             text: CastState.pinAsked ? "PIN shown on " + (CastState.pairing ? CastState.pairing.name : "") : "Pairing…"
-            font.pixelSize: Theme.fontSize - 2
         }
-        Rectangle {
+        TextField {
+            id: pin
             visible: CastState.pinAsked
-            implicitWidth: 80; implicitHeight: 24
-            color: Theme.bgAlt
-            border.color: pinInput.activeFocus ? Theme.bright : "transparent"
-            TextInput {
-                id: pinInput
-                anchors { fill: parent; margins: 5 }
-                color: Theme.bright; font.family: Theme.font; font.pixelSize: Theme.fontSize
-                inputMask: "9999"
-                activeFocusOnTab: true
-                onVisibleChanged: if (visible) forceActiveFocus()
-                onAccepted: { CastState.sendPin(text); text = ""; rescan.forceActiveFocus() }
-                // Escape gives up the pairing, not the whole panel
-                Keys.onEscapePressed: { CastState.cancelPair(); rescan.forceActiveFocus() }
-            }
+            Layout.preferredWidth: 80
+            maxLength: 4
+            valid: /^\d*$/.test(text)
+            holdsEscape: true
+            onVisibleChanged: if (visible) { clear(); focusInput() }
+            onAccepted: t => { if (t.length === 4) { CastState.sendPin(t); clear(); what.focusCurrent() } }
+            // Escape gives up the pairing, not the whole panel
+            onCancelled: { CastState.cancelPair(); what.focusCurrent() }
         }
-        PanelButton { text: "✕"; onClicked: { CastState.cancelPair(); rescan.forceActiveFocus() } }
+        IconBtn { icon: Icons.close; onClicked: { CastState.cancelPair(); what.focusCurrent() } }
     }
     PanelLabel {
-        visible: CastState.preparing && CastState.status === ""
-        text: "Starting…"
-        color: Theme.dim
-        font.pixelSize: Theme.fontSize - 2
-    }
-    PanelLabel {
-        visible: CastState.status !== ""
+        visible: !section.card && CastState.status !== ""
         Layout.fillWidth: true; wrapMode: Text.Wrap
         text: CastState.status
-        color: Theme.red
-        font.pixelSize: Theme.fontSize - 2
+        color: Theme.bad
     }
 }

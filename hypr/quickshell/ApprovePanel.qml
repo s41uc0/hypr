@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
+import "controls"
 
 // The card for Claude Code permission requests, top right on the focused screen. It appears without
 // taking the keyboard; SUPER+] approves, SUPER+[ denies, and after that it holds the keyboard while
@@ -40,17 +41,6 @@ Scope {
         textFormat: Text.PlainText
     }
 
-    component Button: Rectangle {
-        property alias text: l.text
-        property color tone: Theme.accent
-        signal clicked
-        implicitWidth: l.implicitWidth + 28
-        implicitHeight: 28
-        color: m.containsMouse ? tone : Theme.bgAlt
-        Label { id: l; anchors.centerIn: parent; color: m.containsMouse ? Theme.bg : parent.tone }
-        MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; onClicked: parent.clicked() }
-    }
-
     HyprlandFocusGrab {
         windows: [card]
         active: ApproveState.focused && card.visible
@@ -63,9 +53,9 @@ Scope {
         visible: !ApproveState.auto && req !== null
         screen: root.screenNow
         anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 8; right: 12 }
+        margins { top: Theme.barHeight + Theme.s; right: Theme.m }
         implicitWidth: 560
-        implicitHeight: col.implicitHeight + 24
+        implicitHeight: col.implicitHeight + 2 * Theme.m
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -75,7 +65,7 @@ Scope {
         Rectangle {
             anchors.fill: parent
             color: Theme.bg
-            border.color: ApproveState.focused ? Theme.accent : Theme.line
+            border.color: ApproveState.focused ? Theme.accent : Theme.border
             border.width: ApproveState.focused ? 2 : 1
 
             FocusScope {
@@ -96,12 +86,12 @@ Scope {
 
                 ColumnLayout {
                     id: col
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-                    spacing: 8
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.m }
+                    spacing: Theme.s
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: Theme.s
                         Label {
                             Layout.fillWidth: true
                             color: Theme.bright
@@ -117,7 +107,7 @@ Scope {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: Theme.m
                         Label { color: Theme.accent; text: card.req ? card.req.tool : "" }
                         Label {
                             Layout.fillWidth: true
@@ -135,7 +125,7 @@ Scope {
                     Label {
                         visible: text !== ""
                         Layout.fillWidth: true
-                        color: "#ebcb8b"
+                        color: Theme.yellow
                         wrapMode: Text.Wrap
                         text: card.req ? card.req.warn.join("  ·  ") : ""
                     }
@@ -143,12 +133,12 @@ Scope {
                     // the whole command or change; scrolls when it does not fit
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(320, detail.implicitHeight + 16)
+                        Layout.preferredHeight: Math.min(320, detail.implicitHeight + 2 * Theme.s)
                         color: Theme.bgAlt
 
                         Flickable {
                             id: body
-                            anchors { fill: parent; margins: 8 }
+                            anchors { fill: parent; margins: Theme.s }
                             clip: true
                             contentWidth: width
                             contentHeight: detail.implicitHeight
@@ -176,7 +166,7 @@ Scope {
                         visible: body.hidden > 0
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        color: "#ebcb8b"
+                        color: Theme.yellow
                         font.bold: true
                         text: "▼ " + body.hidden + " more lines ▼"
                     }
@@ -200,28 +190,26 @@ Scope {
                                 const first = Math.max(0, Math.min(ApproveState.index - 2, ApproveState.requests.length - 5))
                                 return ApproveState.requests.slice(first, first + 5)
                             }
-                            delegate: Rectangle {
-                                id: other
+                            delegate: ListRow {
                                 required property var modelData
+                                readonly property bool chosen: modelData.id === ApproveState.currentId
                                 Layout.fillWidth: true
-                                implicitHeight: 20
-                                color: modelData.id === ApproveState.currentId ? Theme.line : "transparent"
-                                Label {
-                                    anchors { fill: parent; leftMargin: 6; rightMargin: 6 }
-                                    verticalAlignment: Text.AlignVCenter
-                                    font.pixelSize: Theme.fontSize - 1
-                                    text: other.modelData.project + "  ·  " + other.modelData.tool + "  " + other.modelData.line
-                                }
-                                MouseArea { anchors.fill: parent; onClicked: ApproveState.selected = other.modelData.id }
+                                implicitHeight: Theme.xl
+                                indent: Theme.s
+                                activeFocusOnTab: false
+                                color: chosen || hot ? Theme.raised : "transparent"
+                                textColor: chosen ? Theme.bright : Theme.text
+                                text: modelData.project + "  ·  " + modelData.tool + "  " + modelData.line
+                                onClicked: { ApproveState.selected = modelData.id; keys.forceActiveFocus() }
                             }
                         }
                     }
 
                     RowLayout {
                         Layout.alignment: Qt.AlignRight
-                        spacing: 8
-                        Button { text: "Deny"; tone: "#bf616a"; onClicked: ApproveState.answer("deny") }
-                        Button { text: "Approve"; tone: "#a3be8c"; onClicked: ApproveState.answer("allow") }
+                        spacing: Theme.s
+                        Btn { text: "Deny"; icon: Icons.close; activeFocusOnTab: false; onClicked: { keys.forceActiveFocus(); ApproveState.answer("deny") } }
+                        Btn { text: "Approve"; icon: Icons.check; lit: true; activeFocusOnTab: false; onClicked: { keys.forceActiveFocus(); ApproveState.answer("allow") } }
                     }
                 }
             }
@@ -234,9 +222,9 @@ Scope {
         visible: ApproveState.auto
         screen: root.screenNow
         anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 8; right: 12 }
+        margins { top: Theme.barHeight + Theme.s; right: Theme.m }
         implicitWidth: 460
-        implicitHeight: autoCol.implicitHeight + 20
+        implicitHeight: autoCol.implicitHeight + 2 * Theme.m
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -250,15 +238,15 @@ Scope {
             HoverHandler { id: cardHover; onHoveredChanged: if (hovered) autoCard.held = ApproveState.status }
             anchors.fill: parent
             color: Theme.bg
-            border.color: "#bf616a"
+            border.color: Theme.bad
             border.width: 2
 
             ColumnLayout {
                 id: autoCol
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
-                spacing: 6
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.m }
+                spacing: Theme.s
 
-                Label { text: "Auto-approving everything"; color: "#bf616a"; font.bold: true }
+                Label { text: "Auto-approving everything"; color: Theme.bad; font.bold: true }
 
                 // by index: the list is read again twice a second, and the hovered line must survive that
                 Repeater {
@@ -281,7 +269,7 @@ Scope {
                                 text: line.modelData.project + (line.modelData.title ? "  ·  " + line.modelData.title : "")
                             }
                             Label {
-                                color: line.busy ? "#a3be8c" : Theme.dim
+                                color: line.busy ? Theme.live : Theme.dim
                                 font.pixelSize: Theme.fontSize - 1
                                 text: line.modelData.state + "  " + (line.age < 60 ? line.age + "s" : Math.floor(line.age / 60) + "m")
                             }
