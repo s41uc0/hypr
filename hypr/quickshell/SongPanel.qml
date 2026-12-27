@@ -73,8 +73,6 @@ Scope {
     // at once and a scrobble when it is still the song 45s later. What Spotify and Feishin play they scrobble
     // themselves, so that is left to them.
     property var pending: null     // { artist, title, start (unix time the song began) }
-    property string lastKey: ""
-    property real lastTime: 0
     function lastfm(args) { Quickshell.execDetached(["sh", Quickshell.shellPath("lastfm.sh")].concat(args)) }
     function bare(t) { return t.toLowerCase().replace(/\(.*?\)|\[.*?\]| - .*/g, "").replace(/[^a-z0-9]/g, "") }
     function scrobblesItself(title) {
@@ -83,7 +81,7 @@ Scope {
     function scrobble(r) {
         const key = r.artist + "\u0000" + r.title
         // the same song heard again (a rescan) is not a second play
-        if (scrobblesItself(r.title) || (key === lastKey && Date.now() - lastTime < 600000)) return
+        if (scrobblesItself(r.title) || (key === saved.lastKey && Date.now() - saved.lastTime < 600000)) return
         if (pending && pending.title === r.title && pending.artist === r.artist && listened.running) return
         pending = { artist: r.artist, title: r.title, start: Math.floor(Date.now() / 1000 - (r.position || 0)) }
         lastfm(["now", r.artist, r.title])
@@ -95,7 +93,7 @@ Scope {
         onTriggered: {
             const p = root.pending
             if (!p || SongState.title !== p.title || root.scrobblesItself(p.title)) return
-            root.lastKey = p.artist + "\u0000" + p.title; root.lastTime = Date.now()
+            saved.lastKey = p.artist + "\u0000" + p.title; saved.lastTime = Date.now()
             root.lastfm(["scrobble", p.artist, p.title, String(p.start)])
         }
     }
@@ -122,6 +120,8 @@ Scope {
             id: saved
             property bool auto: false
             property string channel: ""    // "system" or a mixer output's node name
+            property string lastKey: ""    // the last scrobble (artist and title, when): a restarted shell hears
+            property real lastTime: 0      // the same song again, which is not a second play
         }
     }
 
