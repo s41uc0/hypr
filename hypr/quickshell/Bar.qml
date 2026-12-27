@@ -162,25 +162,13 @@ Variants {
                 x: clockItem.x + clockItem.width
                 height: parent.height
                 tucked: !(mid.show || CastState.casting || CastState.panelOpen)
-                plain: CastState.casting    // the green icon and line say it
+                plain: CastState.casting    // the green icon says it
                 onClicked: CastState.toggle()
-                // orange while connecting, green with a line under it while live
-                Item {
-                    implicitWidth: 17
-                    implicitHeight: bar.height
-                    Icon {
-                        anchors.centerIn: parent
-                        path: Icons.cast
-                        size: 17
-                        color: CastState.connecting ? Theme.change : CastState.casting ? Theme.live : Theme.bright
-                    }
-                    Rectangle {
-                        visible: CastState.casting
-                        anchors.bottom: parent.bottom
-                        width: parent.width
-                        height: 3
-                        color: CastState.connecting ? Theme.change : Theme.live
-                    }
+                // orange while connecting, green while live
+                Icon {
+                    path: Icons.cast
+                    size: 17
+                    color: CastState.connecting ? Theme.change : CastState.casting ? Theme.live : Theme.bright
                 }
             }
 

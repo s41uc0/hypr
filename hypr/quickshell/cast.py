@@ -322,12 +322,12 @@ const v = AUDIO ? document.body.appendChild(Object.assign(document.createElement
 const o = document.getElementById('o'), info = document.getElementById('info'), st = document.getElementById('s');
 const say = (t, wait) => { st.textContent = t; st.className = wait === false ? '' : 'wait'; o.classList.remove('hide'); info.classList.remove('hide'); };
 // short stalls are normal with a buffer of a fraction of a second: only a real one (over 2s) shows the screen again
-let stall = 0, calm = performance.now();
+let stall = 0, calm = performance.now(), refill = false;
 // video: the margin behind the live edge grows after a stall and shrinks again, a little at a time, while it plays without one
 setInterval(() => { if (!AUDIO && performance.now() - calm > 8000 && EDGE > edgeFloor) { EDGE = Math.max(edgeFloor, EDGE - 0.03); LAG = EDGE + 0.45; calm = performance.now() - 4000; } }, 2000);
 v.addEventListener('playing', () => { note('playing muted=' + v.muted + ' vol=' + v.volume + ' t=' + v.currentTime.toFixed(2)); clearTimeout(stall);
   if (AUDIO) { say('playing', false); if (!window.vis) { window.vis = 1; startSpectro(); startNowPlaying(); } } else { o.classList.add('hide'); info.classList.add('hide'); } });
-v.addEventListener('waiting', () => { if (!AUDIO) { note('stall at t=' + v.currentTime.toFixed(2) + ' lead=' + (v.buffered.length ? (v.buffered.end(v.buffered.length - 1) - v.currentTime).toFixed(2) : '-') + ' rate=' + v.playbackRate.toFixed(3) + ' rs=' + v.readyState + ' last data ' + ((performance.now() - (window.lastData || 0)) / 1000).toFixed(2) + 's ago'); EDGE = Math.min(0.9, EDGE + 0.15); LAG = EDGE + 0.45; calm = performance.now(); note('video stalled: margin ' + EDGE.toFixed(2) + 's'); } clearTimeout(stall); stall = setTimeout(() => say('buffering...'), 2000); });
+v.addEventListener('waiting', () => { if (!AUDIO) { note('stall at t=' + v.currentTime.toFixed(2) + ' lead=' + (v.buffered.length ? (v.buffered.end(v.buffered.length - 1) - v.currentTime).toFixed(2) : '-') + ' rate=' + v.playbackRate.toFixed(3) + ' rs=' + v.readyState + ' last data ' + ((performance.now() - (window.lastData || 0)) / 1000).toFixed(2) + 's ago'); EDGE = Math.min(0.9, EDGE + 0.15); LAG = EDGE + 0.45; calm = performance.now(); note('video stalled: margin ' + EDGE.toFixed(2) + 's'); if (!v.seeking) { refill = true; v.pause(); } } clearTimeout(stall); stall = setTimeout(() => say('buffering...'), 2000); });
 const type = (AUDIO ? 'audio/mp4' : 'video/mp4') + '; codecs="@CODEC@"';
 if (!AUDIO && (!window.MediaSource || !MediaSource.isTypeSupported(type))) say('this device cannot play the stream (' + type + ')', false);
 
@@ -360,8 +360,8 @@ function liveTune(end) {
   const lead = end - v.currentTime;
   if (lead > 2.5) { v.currentTime = end - EDGE; v.playbackRate = 1; leadAvg = null; return; }
   leadAvg = leadAvg === null ? lead : leadAvg + (lead - leadAvg) * 0.08;   // the lead saws up and down with every piece of data: steer on its average
-  // barely faster when ahead of the aim, slower (down to 88%) when the connection gives less than it should
-  const r = 1 + Math.max(-0.12, Math.min(0.04, 0.2 * (leadAvg - (EDGE + 0.08))));
+  // the speed changes only slightly (2% at most, more is noticed): a lead that runs out is refilled by waiting
+  const r = 1 + Math.max(-0.02, Math.min(0.02, 0.1 * (leadAvg - (EDGE + 0.08))));
   if (Math.abs(r - v.playbackRate) > 0.002) v.playbackRate = r;
 }
 // The aim for the lead (how far the picture is behind the live edge) follows the longest silence between two pieces of data in
@@ -389,6 +389,7 @@ ms.addEventListener('sourceopen', async () => {
     if (b.length) {
       const end = b.end(b.length - 1);
       if (!started) { started = true; say('starting...'); v.currentTime = Math.max(b.start(0), end - EDGE); v.play().then(() => note('play() ok')).catch(e => { note('play() blocked: ' + e.name + ', trying muted'); v.muted = true; v.play(); }); }
+      if (refill && end - v.currentTime >= EDGE) { refill = false; v.play(); }
       if (v.currentTime < b.start(0)) v.currentTime = end - EDGE; else liveTune(end);   // back to the live edge: faster, not a jump
       if (!sb.updating && v.currentTime - b.start(0) > 40) sb.remove(b.start(0), v.currentTime - 20);   // trimming the buffer stalls the player: rarely, and far behind
     }
@@ -416,8 +417,8 @@ function startPlain() {
 }
 
 // audio: the stream as pcm, played through the Web Audio API the moment the first data is here (the audio element waits about
-// five seconds before it starts). It starts a little behind and slightly slow, which builds a small buffer to ride out jitter,
-// then plays at normal speed. Falls back to the audio element when the TV does not let an audio context run.
+// five seconds before it starts). It starts behind by the buffer it keeps, to ride out jitter, and plays at (almost)
+// normal speed. Falls back to the audio element when the TV does not let an audio context run.
 function startWebAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   let ac; try { ac = new AC({ latencyHint: 'interactive' }); } catch (e) { return startPlain(); }
@@ -426,7 +427,7 @@ function startWebAudio() {
     if (ac.state !== 'running') { note('audio context ' + ac.state + ', using the audio element'); ac.close(); return startPlain(); }
     note('web audio ' + ac.sampleRate + ' Hz, base latency ' + ac.baseLatency + ', output latency ' + ac.outputLatency);
     say('waiting for the stream...');
-    const RATE = 48000, FR = 1024, FIRST = 0.06;   // frame of 21 ms; first start this far ahead
+    const RATE = 48000, FR = 1024;   // frame of 21 ms
     let aheadAvg = null, rmin = 1, rmax = 1, want = 0.5, hold = 0, lat = [], got = 0, gotAt = performance.now(), tStart = performance.now(), samples = 0, jit = 0;   // want: the buffer to keep, learnt from the stream (below)
     const gain = ac.createGain(); gain.connect(ac.destination);
     let anchors = [], nextT = 0, pos = 0, started = false, under = 0, lastNote = 0;
@@ -449,13 +450,12 @@ function startWebAudio() {
     };
     const play = (f32l, f32r, n) => {
       const now = ac.currentTime;
-      if (nextT < now + 0.005) { if (started) { under++; want = Math.min(1, want * 1.3 + 0.1); hold = performance.now() + 10000; } nextT = now + FIRST; }   // ran dry: a bigger buffer from now on   // first data, or ran dry: start again a little ahead
+      if (nextT < now + 0.005) { if (started) { under++; want = Math.min(1, want * 1.3 + 0.1); hold = performance.now() + 10000; } nextT = now + want; }   // first data, or ran dry (a bigger buffer from now on): start the whole buffer ahead
       const ahead = nextT - now;
-      // The speed follows the buffer, barely: a proportional control on the buffer (smoothed) against what the link needs. Too much
-      // buffered: up to 3% faster; too little: slower, gradually down to 85% when the connection gives less than it should.
+      // The speed follows the buffer, barely: a proportional control on the buffer (smoothed) against what the link needs, 1% at
+      // most either way (this changes the pitch, so more is heard).
       aheadAvg = aheadAvg === null ? ahead : aheadAvg + (ahead - aheadAvg) * 0.03;
-      let rate = 1 + Math.max(-0.15, Math.min(0.03, 0.12 * (aheadAvg - want)));
-      if (ahead < 0.025) rate = Math.min(rate, 0.9);   // about to run dry: slowest at once
+      const rate = 1 + Math.max(-0.01, Math.min(0.01, 0.05 * (aheadAvg - want)));
       rmin = Math.min(rmin, rate); rmax = Math.max(rmax, rate);
       const buf = ac.createBuffer(2, n, RATE); buf.copyToChannel(f32l, 0); buf.copyToChannel(f32r, 1);
       const src = ac.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gain); src.start(nextT);
