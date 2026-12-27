@@ -592,15 +592,15 @@ Variants {
                         model: (Net.tailscaleUp ? ["T"] : []).concat(Net.mullvadUp ? ["M"] : [])
                         delegate: Text {
                             required property string modelData
-                            x: modelData === "T" ? parent.width / 2 - 3 - width : parent.width / 2 + 3
+                            x: modelData === "T" ? parent.width / 2 - 5 - width : parent.width / 2 + 5
                             anchors.bottom: parent.bottom
-                            anchors.bottomMargin: -2
+                            anchors.bottomMargin: -3
                             width: 11
                             horizontalAlignment: Text.AlignHCenter
                             text: modelData
                             color: Theme.live
                             font.family: Theme.barFont
-                            font.pixelSize: 8
+                            font.pixelSize: 7
                             font.weight: Font.DemiBold
                         }
                     }
