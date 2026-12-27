@@ -8,8 +8,7 @@ import QtQuick
 // What is cast: audio (the system output or a mixer output), a screen, or a new virtual screen.
 Item {
     id: root
-    property bool open: false
-    property string tab: "displays"   // the tab of the display panel: displays | cast
+    property bool panelOpen: false     // the cast panel (CastPanel.qml)
     property var devices: []
     property bool scanning: false
     // the same device announces itself once per protocol: one entry per name, with its protocols
@@ -35,14 +34,25 @@ Item {
     property bool metadata: true       // what is playing (title, cover, ...) on the receiver of an audio cast
     property bool spectro: true        // the spectrogram on the receiver of an audio cast (switched live)
 
-    // the bar icon: the display panel on its Cast tab, with a screen as what to send (unless a cast is running)
-    function openCast() {
-        tab = "cast"
-        if (!casting && mode === "audio") { mode = "screen"; source = Quickshell.screens.length > 0 ? Quickshell.screens[0].name : "" }
+    // The cast panel and the display panel share a place under the bar: one of them at most. which: "cast" | "displays"
+    function show(which) {
+        if (which === "cast") { prepare(); DisplayState.panelOpen = false; panelOpen = true }
+        else { panelOpen = false; DisplayState.panelOpen = true }
+    }
+    function toggle() { if (panelOpen) panelOpen = false; else show("cast") }
+    // the bar icon: cast with one screen or while casting, else the displays (the two have tabs then)
+    function toggleFromBar() {
+        if (panelOpen || DisplayState.panelOpen) { panelOpen = false; DisplayState.panelOpen = false }
+        else show(casting || !DisplayState.multi ? "cast" : "displays")
+    }
+    // the panel opens on a screen as what to send (unless a cast is running), one that is there
+    function prepare() {
+        if (casting) return
+        if (mode === "audio") mode = "screen"
+        if (mode === "screen" && !Quickshell.screens.some(s => s.name === source)) source = Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
     }
     function scan() { if (!scanning) { scanning = true; scanner.running = true } }
-    onOpenChanged: if (open) scan()
-    Connections { target: DisplayState; function onPanelOpenChanged() { if (DisplayState.panelOpen) root.scan() } }
+    onPanelOpenChanged: if (panelOpen) scan()
     Connections { target: AudioState; function onPanelOpenChanged() { if (AudioState.panelOpen) root.scan() } }
 
     readonly property string spec: mode === "audio" ? "audio:" + source : mode === "screen" ? "screen:" + source : "monitor:" + monitorSize
@@ -140,7 +150,7 @@ Item {
         id: scanner
         command: ["sh", Quickshell.shellPath("cast.sh"), "scan"]
         stdout: StdioCollector {
-            onStreamFinished: { try { root.devices = JSON.parse(text) } catch (e) {} root.scanning = false }
+            onStreamFinished: { try { const d = JSON.parse(text); if (JSON.stringify(d) !== JSON.stringify(root.devices)) root.devices = d } catch (e) {} root.scanning = false }
         }
         onExited: root.scanning = false
     }
@@ -208,5 +218,5 @@ Item {
     }
     // the first start builds its dependencies
     onCastKeyChanged: preparing = castKey !== ""
-    Timer { interval: 600000; running: root.open; repeat: true; onTriggered: root.scan() }
+    Timer { interval: 600000; running: root.panelOpen; repeat: true; onTriggered: root.scan() }
 }

@@ -22,9 +22,11 @@ Variants {
 
         anchors { top: true; left: true; right: true }
         implicitHeight: Theme.barHeight
-        color: submap === "resize" ? "#bf616a" : "transparent"
+        color: modeName !== "" ? Theme.red : "transparent"
 
         property string submap: ""
+        // a keyboard mode (resize, session): the bar turns red and says which
+        readonly property string modeName: submap === "resize" ? "RESIZE" : submap === "session" ? "SESSION" : ""
         Connections {
             target: Hyprland
             function onRawEvent(e) {
@@ -81,14 +83,14 @@ Variants {
         Text {
             id: clockText
             anchors.centerIn: parent
-            text: bar.submap === "resize" ? "RESIZE" : Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
+            text: bar.modeName !== "" ? bar.modeName : Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
             color: Theme.bright
             font.family: Theme.barFont
             font.pixelSize: Theme.fontSize
             MouseArea { anchors.fill: parent; onClicked: CalendarState.open = !CalendarState.open }
         }
 
-        // hovering the date and time slides the clipboard, bluetooth and notifications out to its left and the
+        // hovering the date and time slides the clipboard and bluetooth out to its left and the
         // tray icons (app indicators) out to its right
         Item {
             id: mid
@@ -124,12 +126,13 @@ Variants {
                     spacing: 0
                 Stat {
                     text: ""
-                    color: ClipState.panelOpen ? Theme.bright : Theme.dim
+                    color: Theme.dim
                     font.pixelSize: 18
                     opacity: 0.8
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: { BarAnchor.set("clip", mapToItem(null, width / 2, 0).x); ClipState.panelOpen = !ClipState.panelOpen }
+                        // Vicinae's history: it leaves out what a password manager copies
+                        onClicked: Quickshell.execDetached(["vicinae", "cmd", "launch", "clipboard:history"])
                     }
                 }
 
@@ -149,17 +152,6 @@ Variants {
                         color: parent.linked ? Theme.bright : (parent.on ? Theme.text : Theme.dim)
                     }
                     MouseArea { anchors.fill: parent; onClicked: { BarAnchor.set("bt", mapToItem(null, width / 2, 0).x); BluetoothState.panelOpen = !BluetoothState.panelOpen } }
-                }
-
-                Stat {
-                    text: bellSrc.text
-                    color: Notifs.count > 0 ? Theme.bright : Theme.dim
-                    font.pixelSize: 18
-                    opacity: 0.8
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Notifs.centreOpen = !Notifs.centreOpen
-                    }
                 }
 
                 }
@@ -406,27 +398,11 @@ Variants {
             }
         }
 
-        // right, left to right: network, volume, battery (clipboard, bluetooth, notifications and the tray slide out beside the clock);
+        // right, left to right: network, volume, battery (clipboard, bluetooth and the tray slide out beside the clock);
         // the stats are on the desktop (DesktopStats.qml)
         RowLayout {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; rightMargin: 6 }
             spacing: 0
-
-            // NOTE: hidden leftover of the notifications button, which now sits at the right end
-            // (last in this row) and only reuses bellSrc.text. TODO: move the bell glyph
-            // (U+F0F3) and the count text into that button and delete this block.
-            Stat {
-                id: bellSrc
-                visible: false
-                text: "" + (Notifs.count > 0 ? " " + Notifs.count : "")
-                color: Notifs.count > 0 ? Theme.bright : Theme.dim
-                font.pixelSize: 18
-                opacity: 0.8
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: Notifs.centreOpen = !Notifs.centreOpen
-                }
-            }
 
             // NPO Radio 2 Top 2000: song on air and its number; click plays/stops it (mpv)
             Rectangle {
@@ -475,6 +451,19 @@ Variants {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: { BarAnchor.set("progress", mapToItem(null, width / 2, 0).x); ProgressState.panelOpen = !ProgressState.panelOpen }
+                }
+            }
+
+            // notifications: only there while some wait; the centre opens under it
+            Stat {
+                visible: Notifs.count > 0
+                text: "\uf0f3 " + Notifs.count
+                color: Theme.bright
+                font.pixelSize: 18
+                opacity: 0.8
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: { BarAnchor.set("notifications", mapToItem(null, width / 2, 0).x); Notifs.centreOpen = !Notifs.centreOpen }
                 }
             }
 
@@ -586,9 +575,9 @@ Variants {
                     size: 18
                     name: "video-display"
                     color: CastState.casting ? Theme.accent : Theme.text
-                    opacity: DisplayState.panelOpen || CastState.casting ? 1 : 0.7
+                    opacity: DisplayState.panelOpen || CastState.panelOpen || CastState.casting ? 1 : 0.7
                 }
-                MouseArea { anchors.fill: parent; onClicked: { BarAnchor.set("display", mapToItem(null, width / 2, 0).x); CastState.openCast(); DisplayState.panelOpen = !DisplayState.panelOpen } }
+                MouseArea { anchors.fill: parent; onClicked: { BarAnchor.set("display", mapToItem(null, width / 2, 0).x); CastState.toggleFromBar() } }
             }
 
         }

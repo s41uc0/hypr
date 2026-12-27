@@ -1,11 +1,10 @@
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
-import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
 
 // Network panel under the bar (click the network item, or SUPER+SHIFT+N): wifi, Mullvad, Tailscale.
+// One column; long lists are cut off behind "more", the countries are behind one click.
 Scope {
     id: root
 
@@ -14,340 +13,247 @@ Scope {
         function toggle(): void { Net.panelOpen = !Net.panelOpen }
     }
 
-    // clicking anywhere else closes the panel
-    HyprlandFocusGrab {
-        windows: [win]
-        active: Net.panelOpen
-        onCleared: Net.panelOpen = false
-    }
-
-    PanelWindow {
+    Panel {
         id: win
-        visible: Net.panelOpen
-        anchors { top: true; left: BarAnchor.has("net"); right: !BarAnchor.has("net") }
-        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("net", implicitWidth, win.screen ? win.screen.width : 1280) }
-        implicitWidth: 1080
-        implicitHeight: 380
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        anchorName: "net"
+        open: Net.panelOpen
+        onDismissed: Net.panelOpen = false
+        implicitWidth: 380
+        implicitHeight: Math.min((win.screen ? win.screen.height : 800) - Theme.barHeight - 14,
+                                 col.implicitHeight + (err.visible ? err.implicitHeight + 8 : 0) + 2 * padding)
 
-        property string pending: ""     // ssid waiting for a password
-        onVisibleChanged: if (visible) { pending = ""; pass.text = ""; Net.refresh(); keys.forceActiveFocus(); Qt.callLater(win.focusFirst) }
+        property string pending: ""          // ssid waiting for a password
+        property bool allNetworks: false
+        property bool allPeers: false
+        property bool countries: false       // the country search and list
+        readonly property int fewNetworks: 4
+        readonly property int fewPeers: 4
+        readonly property var nets: Net.wifiOn ? Net.networks : []
+        readonly property var peers: Net.tailscaleUp ? Net.tailscalePeerList : []
+        readonly property var matches: Net.mullvadCountries.filter(c => c.name.toLowerCase().indexOf(search.text.trim().toLowerCase()) >= 0)
 
-        // keyboard: arrows move between controls, Enter or Space presses one, delete is a right click
-        function focusFirst() {
-            const n = keys.nextItemInFocusChain(true)
-            if (n && n !== keys) n.forceActiveFocus()
-        }
-        function nav(item, e) {
-            if (e.key === Qt.Key_Down || e.key === Qt.Key_Right) { const n = item.nextItemInFocusChain(true); if (n) n.forceActiveFocus(); e.accepted = true }
-            else if (e.key === Qt.Key_Up || e.key === Qt.Key_Left) { const n = item.nextItemInFocusChain(false); if (n) n.forceActiveFocus(); e.accepted = true }
-        }
-        function activate(e) { return e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space }
-        // scroll the panel so the focused control is in view
-        function reveal(item) {
-            let f = item.parent
-            while (f && f.contentY === undefined) f = f.parent
-            if (!f) return
-            const y = item.mapToItem(f.contentItem, 0, 0).y
-            if (y < f.contentY) f.contentY = Math.max(0, y - 8)
-            else if (y + item.height > f.contentY + f.height) f.contentY = y + item.height - f.height + 8
+        onOpened: {
+            pending = ""; pass.text = ""; search.text = ""
+            allNetworks = false; allPeers = false; countries = false
+            flick.contentY = 0
+            Net.refresh()
         }
 
-        component Label: Text {
-            color: Theme.text
-            font.family: Theme.font
-            font.pixelSize: Theme.fontSize
-            elide: Text.ElideRight
-        }
-        // section title with its icon and a switch on the right
+        // section title with its icon, state and a switch
         component Section: RowLayout {
             id: sec
             property string icon: "wifi"
             property string title: ""
-            property string switchText: ""
-            property bool switchOn: false
-            signal toggled
+            property string info: ""
+            property bool on: false
+            signal toggled()
             Layout.fillWidth: true
             spacing: 8
             StatIcon { kind: sec.icon; level: 1; color: Theme.accent }
-            Label { text: sec.title; color: Theme.accent; font.bold: true; Layout.fillWidth: true }
-            Btn { text: sec.switchText; lit: sec.switchOn; onClicked: sec.toggled() }
+            PanelLabel { text: sec.title; color: Theme.accent; font.bold: true }
+            PanelLabel { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: sec.info; color: Theme.dim; font.pixelSize: Theme.fontSize - 2 }
+            PanelButton { implicitWidth: 40; text: sec.on ? "on" : "off"; lit: sec.on; onClicked: sec.toggled() }
         }
-        component Btn: Rectangle {
-            id: btn
-            property alias text: t.text
-            property bool lit: false
-            signal clicked
-            implicitWidth: t.implicitWidth + 16
-            implicitHeight: 24
-            color: lit ? Theme.accent : (m.containsMouse ? Theme.line : Theme.bgAlt)
-            border.color: activeFocus ? Theme.bright : "transparent"
-            border.width: 1
-            activeFocusOnTab: true
-            onActiveFocusChanged: if (activeFocus) win.reveal(btn)
-            Keys.onPressed: e => {
-                if (win.activate(e)) { btn.clicked(); e.accepted = true }
-                else win.nav(btn, e)
-            }
-            Label { id: t; anchors.centerIn: parent; color: btn.lit ? Theme.bg : Theme.text }
-            MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; onClicked: btn.clicked() }
-        }
-        // selectable list row
-        component Entry: Rectangle {
-            id: row
-            property alias text: l.text
-            property string detail: ""
-            property bool lit: false
-            property string icon: ""
-            property real level: 1
-            signal clicked
-            signal secondary
-            Layout.fillWidth: true
-            implicitHeight: 28
-            color: m.containsMouse || activeFocus ? Theme.bgAlt : "transparent"
-            border.color: activeFocus ? Theme.accent : "transparent"
-            border.width: 1
-            activeFocusOnTab: true
-            onActiveFocusChanged: if (activeFocus) win.reveal(row)
-            Keys.onPressed: e => {
-                if (win.activate(e)) { row.clicked(); e.accepted = true }
-                else if (e.key === Qt.Key_Delete) { row.secondary(); e.accepted = true }
-                else win.nav(row, e)
-            }
-            RowLayout {
-                anchors { fill: parent; leftMargin: 6; rightMargin: 6 }
-                spacing: 8
-                StatIcon { visible: row.icon !== ""; kind: row.icon; level: row.level; color: row.lit ? Theme.bright : Theme.dim }
-                Label { id: l; Layout.fillWidth: true; color: row.lit ? Theme.bright : Theme.text; font.bold: row.lit }
-                Label { text: row.detail; color: Theme.dim }
-            }
-            MouseArea {
-                id: m
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: mouse => mouse.button === Qt.RightButton ? row.secondary() : row.clicked()
-            }
-        }
+        component Line: Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; Layout.bottomMargin: 4; implicitHeight: 1; color: Theme.line }
 
-        Rectangle {
-            anchors.fill: parent
-            color: Theme.bg
-            border.color: Theme.line
-            border.width: 1
+        Flickable {
+            id: flick
+            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: err.visible ? err.top : parent.bottom; bottomMargin: err.visible ? 8 : 0 }
+            contentHeight: col.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
 
-            FocusScope {
-                id: keys
-                anchors.fill: parent
-                Keys.onPressed: e => { if (e.key === Qt.Key_Down || e.key === Qt.Key_Up || e.key === Qt.Key_Left || e.key === Qt.Key_Right) { win.focusFirst(); e.accepted = true } }
-                Keys.onEscapePressed: Net.panelOpen = false
+            ColumnLayout {
+                id: col
+                width: flick.width
+                spacing: 2
 
-                ColumnLayout {
-                    anchors { fill: parent; margins: 12 }
-                    spacing: 8
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 16
-
-                    Flickable {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 1
-                        contentHeight: colWifi.implicitHeight
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        ColumnLayout {
-                            id: colWifi
-                            width: parent.width
-                            spacing: 2
-                                Section {
-                                            icon: "wifi"; title: "Wi-Fi"
-                                    switchText: Net.wifiOn ? "on" : "off"; switchOn: Net.wifiOn
-                                    onToggled: Net.setWifi(!Net.wifiOn)
-                                }
-                                Label {
-                                    visible: Net.wifiOn && Net.networks.length === 0
-                                    text: "no networks found"
-                                    color: Theme.dim
-                                }
-                                Repeater {
-                                    model: Net.wifiOn ? Net.networks : []
-                                    delegate: Entry {
-                                        required property var modelData
-                                        text: modelData.ssid
-                                        lit: modelData.active
-                                        icon: "wifi"
-                                        level: modelData.signal / 100
-                                        detail: modelData.security !== "" ? "secured" : "open"
-                                        onClicked: {
-                                            if (modelData.active) Net.disconnectWifi()
-                                            else if (modelData.security !== "" && !modelData.saved) { win.pending = modelData.ssid; pass.text = ""; pass.forceActiveFocus() }
-                                            else Net.connectWifi(modelData.ssid)
-                                        }
-                                        onSecondary: if (modelData.saved) Net.forgetWifi(modelData.ssid)
-                                    }
-                                }
-                                Label {
-                                    visible: Net.wifiOn && Net.networks.length > 0
-                                    text: "click: connect or disconnect, right click: forget"
-                                    color: Theme.dim
-                                    font.pixelSize: Theme.fontSize - 2
-                                }
-                                // password for a new secured network
-                                Rectangle {
-                                    visible: win.pending !== ""
-                                    Layout.fillWidth: true
-                                    implicitHeight: 30
-                                    color: Theme.bgAlt
-                                    TextInput {
-                                        id: pass
-                                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        echoMode: TextInput.Password
-                                        color: Theme.bright
-                                        font.family: Theme.font
-                                        font.pixelSize: Theme.fontSize
-                                        clip: true
-                                        Keys.onEscapePressed: { win.pending = ""; keys.forceActiveFocus() }
-                                        Keys.onReturnPressed: { Net.connectWifi(win.pending, text); win.pending = ""; text = ""; keys.forceActiveFocus() }
-                                        Label { visible: pass.text === ""; text: "password for " + win.pending; color: Theme.dim }
-                                    }
-                                }
+                // ---- wifi
+                Section {
+                    icon: "wifi"; title: "Wi-Fi"
+                    on: Net.wifiOn
+                    onToggled: Net.setWifi(!Net.wifiOn)
+                }
+                PanelLabel {
+                    visible: Net.wifiOn && Net.networks.length === 0
+                    text: "no networks found"
+                    color: Theme.dim
+                }
+                // by index, so a refresh keeps the rows (and the keyboard focus)
+                Repeater {
+                    model: win.allNetworks ? win.nets.length : Math.min(win.fewNetworks, win.nets.length)
+                    delegate: PanelRow {
+                        required property int index
+                        readonly property var net: win.nets[index] || ({ ssid: "", signal: 0, security: "", active: false, saved: false })
+                        text: net.ssid
+                        lit: net.active
+                        icon: "wifi"
+                        level: net.signal / 100
+                        detail: net.security === "" ? "open" : ""
+                        action: net.saved ? "forget" : ""
+                        onClicked: {
+                            if (net.active) Net.disconnectWifi()
+                            else if (net.security !== "" && !net.saved) { win.pending = net.ssid; pass.text = ""; pass.forceActiveFocus() }
+                            else Net.connectWifi(net.ssid)
                         }
-                    }
-
-                    Flickable {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 1
-                        contentHeight: colMullvad.implicitHeight
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        ColumnLayout {
-                            id: colMullvad
-                            width: parent.width
-                            spacing: 2
-                                // ---- mullvad
-                                Section {
-                                    icon: "vpn"; title: "Mullvad"
-                                    switchText: Net.mullvadUp ? "connected" : "connect"; switchOn: Net.mullvadUp
-                                    onToggled: Net.setMullvad(!Net.mullvadUp)
-                                }
-                                Label { text: Net.mullvadInfo; color: Theme.dim; Layout.fillWidth: true }
-                                // last picked countries, also in the list below
-                                Flow {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    visible: Net.mullvadRecent.length > 0
-                                    Repeater {
-                                        model: Net.mullvadRecent
-                                        delegate: Btn {
-                                            required property string modelData
-                                            text: Net.countryName(modelData)
-                                            lit: modelData === Net.mullvadCountry
-                                            onClicked: Net.setMullvadCountry(modelData)
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    visible: Net.mullvadCountries.length > 0
-                                    Layout.fillWidth: true
-                                    implicitHeight: 26
-                                    color: Theme.bgAlt
-                                    TextInput {
-                                        id: search
-                                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        color: Theme.bright
-                                        font.family: Theme.font
-                                        font.pixelSize: Theme.fontSize
-                                        clip: true
-                                        Keys.onEscapePressed: { text = ""; keys.forceActiveFocus() }
-                                        Label { visible: search.text === "" && !search.activeFocus; text: "search countries"; color: Theme.dim }
-                                    }
-                                }
-                                ListView {
-                                    id: countryList
-                                    visible: Net.mullvadCountries.length > 0
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 250
-                                    clip: true
-                                    boundsBehavior: Flickable.StopAtBounds
-                                    model: Net.mullvadCountries.filter(c => c.name.toLowerCase().indexOf(search.text.trim().toLowerCase()) >= 0)
-                                    delegate: Entry {
-                                        required property var modelData
-                                        width: countryList.width
-                                        text: modelData.name
-                                        lit: modelData.code === Net.mullvadCountry
-                                        detail: modelData.code
-                                        onClicked: Net.setMullvadCountry(modelData.code)
-                                    }
-                                }
-                        }
-                    }
-
-                    Flickable {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 1
-                        contentHeight: colTailscale.implicitHeight
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        ColumnLayout {
-                            id: colTailscale
-                            width: parent.width
-                            spacing: 2
-                                // ---- tailscale
-                                Section {
-                                    icon: "vpn"; title: "Tailscale"
-                                    switchText: Net.tailscaleUp ? "up" : "down"; switchOn: Net.tailscaleUp
-                                    onToggled: Net.setTailscale(!Net.tailscaleUp)
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    color: Theme.dim
-                                    text: Net.tailscaleState === "" ? "unavailable"
-                                        : Net.tailscaleUp ? Net.tailscaleIp + "  ·  " + Net.tailscalePeers + " of " + Net.tailscalePeerList.length + " peers online"
-                                        : Net.tailscaleState === "NeedsLogin" ? "needs login: run tailscale up" : Net.tailscaleState.toLowerCase()
-                                }
-                                Repeater {
-                                    model: Net.tailscaleUp ? Net.tailscalePeerList : []
-                                    delegate: Entry {
-                                        required property var modelData
-                                        text: modelData.name
-                                        lit: modelData.online
-                                        detail: (modelData.active ? "exit node  ·  " : modelData.exit ? "exit capable  ·  " : "") + modelData.ip
-                                        onClicked: Net.copy(modelData.ip)
-                                        onSecondary: if (modelData.exit) Net.setExitNode(modelData.active ? "" : modelData.ip)
-                                    }
-                                }
-                                Label {
-                                    visible: Net.tailscaleUp && Net.tailscalePeerList.length > 0
-                                    text: "click: copy ip, right click: toggle exit node"
-                                    color: Theme.dim
-                                    font.pixelSize: Theme.fontSize - 2
-                                }
-                        }
-                    }
-                    }
-                    Label {
-                        visible: Net.error !== ""
-                        Layout.fillWidth: true
-                        text: Net.error
-                        color: "#bf616a"
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideNone
+                        onSecondary: Net.forgetWifi(net.ssid)
                     }
                 }
+                PanelRow {
+                    visible: win.nets.length > win.fewNetworks
+                    text: win.allNetworks ? "fewer" : (win.nets.length - win.fewNetworks) + " more"
+                    onClicked: win.allNetworks = !win.allNetworks
+                }
+                // password for a new secured network
+                Rectangle {
+                    visible: win.pending !== ""
+                    Layout.fillWidth: true
+                    implicitHeight: 30
+                    color: Theme.bgAlt
+                    border.color: pass.activeFocus ? Theme.accent : "transparent"
+                    border.width: 1
+                    TextInput {
+                        id: pass
+                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                        verticalAlignment: TextInput.AlignVCenter
+                        echoMode: TextInput.Password
+                        color: Theme.bright
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        clip: true
+                        Keys.onEscapePressed: { win.pending = ""; win.takeFocus() }
+                        Keys.onReturnPressed: { Net.connectWifi(win.pending, text); win.pending = ""; text = ""; win.takeFocus() }
+                        PanelLabel { visible: pass.text === ""; anchors.verticalCenter: parent.verticalCenter; width: parent.width; text: "password for " + win.pending; color: Theme.dim }
+                    }
+                }
+
+                Line {}
+
+                // ---- mullvad
+                Section {
+                    icon: "vpn"; title: "Mullvad"
+                    info: Net.mullvadInfo
+                    on: Net.mullvadUp
+                    onToggled: Net.setMullvad(!Net.mullvadUp)
+                }
+                // last picked countries, then the rest
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    spacing: 4
+                    visible: Net.mullvadCountries.length > 0 || Net.mullvadRecent.length > 0
+                    Repeater {
+                        model: Net.mullvadRecent
+                        delegate: PanelButton {
+                            required property string modelData
+                            text: Net.countryName(modelData)
+                            lit: modelData === Net.mullvadCountry
+                            onClicked: Net.setMullvadCountry(modelData)
+                        }
+                    }
+                    PanelButton {
+                        visible: Net.mullvadCountries.length > 0
+                        text: win.countries ? "countries ▴" : "countries ▾"
+                        tone: Theme.dim
+                        onClicked: {
+                            win.countries = !win.countries
+                            search.text = ""
+                            if (win.countries) Qt.callLater(search.forceActiveFocus)
+                        }
+                    }
+                }
+                Rectangle {
+                    visible: win.countries
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    implicitHeight: 26
+                    color: Theme.bgAlt
+                    border.color: search.activeFocus ? Theme.accent : "transparent"
+                    border.width: 1
+                    TextInput {
+                        id: search
+                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                        verticalAlignment: TextInput.AlignVCenter
+                        activeFocusOnTab: true
+                        color: Theme.bright
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        clip: true
+                        Keys.onEscapePressed: { text = ""; win.countries = false; win.takeFocus() }
+                        PanelLabel { visible: search.text === ""; anchors.verticalCenter: parent.verticalCenter; text: "search countries"; color: Theme.dim }
+                    }
+                }
+                Flickable {
+                    id: countryList
+                    visible: win.countries
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(6 * 28, countryCol.implicitHeight)
+                    contentHeight: countryCol.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ColumnLayout {
+                        id: countryCol
+                        width: countryList.width
+                        spacing: 0
+                        Repeater {
+                            model: win.countries ? win.matches : []
+                            delegate: PanelRow {
+                                required property var modelData
+                                text: modelData.name
+                                lit: modelData.code === Net.mullvadCountry
+                                detail: modelData.code
+                                onClicked: {
+                                    const code = modelData.code
+                                    win.countries = false
+                                    win.takeFocus()
+                                    Net.setMullvadCountry(code)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Line {}
+
+                // ---- tailscale
+                Section {
+                    icon: "vpn"; title: "Tailscale"
+                    info: Net.tailscaleState === "" ? "unavailable"
+                        : Net.tailscaleUp ? Net.tailscaleIp
+                        : Net.tailscaleState === "NeedsLogin" ? "needs login: run tailscale up" : Net.tailscaleState.toLowerCase()
+                    on: Net.tailscaleUp
+                    onToggled: Net.setTailscale(!Net.tailscaleUp)
+                }
+                // click copies the address
+                Repeater {
+                    model: win.allPeers ? win.peers.length : Math.min(win.fewPeers, win.peers.length)
+                    delegate: PanelRow {
+                        required property int index
+                        readonly property var peer: win.peers[index] || ({ name: "", ip: "", online: false, exit: false, active: false })
+                        text: peer.name
+                        lit: peer.active
+                        opacity: peer.online ? 1 : 0.5
+                        detail: (peer.active ? "exit node  ·  " : "") + peer.ip
+                        action: peer.active ? "stop exit" : peer.exit ? "use as exit" : ""
+                        onClicked: Net.copy(peer.ip)
+                        onSecondary: Net.setExitNode(peer.active ? "" : peer.ip)
+                    }
+                }
+                PanelRow {
+                    visible: win.peers.length > win.fewPeers
+                    text: win.allPeers ? "fewer" : (win.peers.length - win.fewPeers) + " more"
+                    onClicked: win.allPeers = !win.allPeers
+                }
             }
+        }
+        PanelLabel {
+            id: err
+            visible: Net.error !== ""
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            text: Net.error
+            color: Theme.red
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
         }
     }
 }

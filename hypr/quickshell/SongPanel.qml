@@ -1,8 +1,6 @@
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import Quickshell.Services.Pipewire
-import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
 
@@ -168,161 +166,156 @@ Scope {
         function auto(on: bool): void { root.setAuto(on) }
     }
 
-    HyprlandFocusGrab {
-        windows: [win]
-        active: SongState.open
-        onCleared: SongState.open = false
-    }
-
-    PanelWindow {
+    Panel {
         id: win
-        visible: SongState.open
-        // under the bar item; centred when it was not opened from there
-        anchors { top: true; left: BarAnchor.has("song") }
-        margins { top: Theme.barHeight + 4; left: BarAnchor.left("song", implicitWidth, win.screen ? win.screen.width : 1280) }
+        anchorName: "song"
+        // under the bar item; in the middle, where that item is, when it was not opened from there
+        centered: !BarAnchor.has("song")
+        open: SongState.open
+        onDismissed: SongState.open = false
         implicitWidth: 320
-        implicitHeight: col.implicitHeight + 24
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        implicitHeight: col.implicitHeight + 2 * padding
 
-        Rectangle {
-            anchors.fill: parent
-            radius: 8
-            color: Theme.bg
-            border.color: Theme.dim
-            border.width: 1
-            focus: true
-            Keys.onEscapePressed: SongState.open = false
-
-            ColumnLayout {
-                id: col
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+        ColumnLayout {
+            id: col
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            spacing: 8
+            PanelLabel {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: rec.busy ? "listening…" : !root.result ? "What song is this?"
+                    : root.result.found ? root.result.title : root.result.error ? "failed: " + root.result.error : "no match"
+                color: Theme.bright; font.bold: true; font.pixelSize: Theme.fontSize + 2
+            }
+            PanelLabel {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: !!root.result && !!root.result.found
+                text: !visible ? "" : root.result.artist + (root.result.number ? "  ·  Top 2000 #" + root.result.number : "")
+                color: Theme.dim
+            }
+            RowLayout {
+                Layout.fillWidth: true
                 spacing: 8
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: rec.busy ? "listening…" : !root.result ? "What song is this?"
-                        : root.result.found ? root.result.title : root.result.error ? "failed: " + root.result.error : "no match"
-                    color: Theme.bright; font.bold: true; font.family: Theme.barFont; font.pixelSize: Theme.fontSize + 2
-                }
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    visible: !!root.result && !!root.result.found
-                    text: !visible ? "" : root.result.artist + (root.result.number ? "  ·  Top 2000 #" + root.result.number : "")
-                    color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Repeater {
-                        model: [{ label: "this computer", source: "speakers" }, { label: "microphone", source: "mic" }]
-                        delegate: Rectangle {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: 30
-                            radius: 15
-                            color: "transparent"
-                            border.color: Theme.dim
-                            border.width: 1
-                            opacity: rec.busy ? 0.4 : 1
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: Theme.bright; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
-                            }
-                            MouseArea { anchors.fill: parent; onClicked: root.listen(modelData.source) }
-                        }
+                Repeater {
+                    model: [{ label: "this computer", source: "speakers" }, { label: "microphone", source: "mic" }]
+                    delegate: PanelButton {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        implicitHeight: 28
+                        text: modelData.label
+                        tone: Theme.bright
+                        // dimmed rather than disabled while listening: disabling would drop the keyboard focus
+                        opacity: rec.busy ? 0.4 : 1
+                        onClicked: root.listen(modelData.source)
                     }
                 }
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.dim; opacity: 0.4 }
-                Text {
-                    Layout.fillWidth: true
-                    text: (saved.auto ? "◉  automatic: on" : "○  automatic: off") + (!saved.auto ? "" : autoRec.busy ? "  ·  listening…" : root.own ? "  ·  from " + root.own.identity : "")
-                    color: saved.auto ? Theme.bright : Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
-                    MouseArea { anchors.fill: parent; onClicked: root.setAuto(!saved.auto) }
-                }
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: root.channel === "" ? "pick the only channel automatic may listen to:" : "automatic listens only to:"
-                    color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
-                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+            PanelRow {
+                text: (saved.auto ? "◉  automatic: on" : "○  automatic: off") + (!saved.auto ? "" : autoRec.busy ? "  ·  listening…" : root.own ? "  ·  from " + root.own.identity : "")
+                lit: saved.auto
+                onClicked: root.setAuto(!saved.auto)
+            }
+            PanelLabel {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: root.channel === "" ? "pick the only channel automatic may listen to:" : "automatic listens only to:"
+                color: Theme.dim; font.pixelSize: Theme.fontSize - 1
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
                 Repeater {
                     model: root.channels
-                    delegate: Text {
+                    delegate: PanelRow {
                         required property var modelData
-                        readonly property bool chosen: root.channel === modelData[0]
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: (chosen ? "●  " : "○  ") + modelData[1]
-                        color: chosen ? Theme.bright : Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
-                        MouseArea { anchors.fill: parent; onClicked: saved.channel = modelData[0] }
+                        lit: root.channel === modelData[0]
+                        text: (lit ? "●  " : "○  ") + modelData[1]
+                        onClicked: saved.channel = modelData[0]
                     }
                 }
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.dim; opacity: 0.4 }
-                RowLayout {
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                PanelLabel {
                     Layout.fillWidth: true
-                    spacing: 12
-                    Text {
-                        Layout.fillWidth: true
-                        text: "history"
-                        color: Theme.bright; font.bold: true; font.family: Theme.barFont; font.pixelSize: Theme.fontSize
-                    }
-                    Repeater {
-                        model: [["", "all"], ["auto", "automatic"], ["manual", "manual"]]
-                        delegate: Text {
-                            required property var modelData
-                            text: modelData[1]
-                            color: root.filter === modelData[0] ? Theme.bright : Theme.dim
-                            font.underline: root.filter === modelData[0]
-                            font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
-                            MouseArea { anchors.fill: parent; onClicked: root.filter = modelData[0] }
-                        }
-                    }
+                    text: "history"
+                    color: Theme.bright; font.bold: true
                 }
-                Text {
-                    visible: root.listed.length === 0
-                    text: "nothing yet"
-                    color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
-                }
-                ListView {
-                    Layout.fillWidth: true
-                    implicitHeight: Math.min(contentHeight, 260)
-                    visible: root.listed.length > 0
-                    clip: true
-                    spacing: 6
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: root.listed
-                    delegate: RowLayout {
+                Repeater {
+                    model: [["", "all"], ["auto", "automatic"], ["manual", "manual"]]
+                    delegate: PanelButton {
                         required property var modelData
-                        width: ListView.view.width
-                        spacing: 8
-                        Item {
-                            implicitWidth: 28; implicitHeight: 28
-                            Text { anchors.centerIn: parent; text: "♪"; visible: art.status !== Image.Ready; color: Theme.dim; font.pixelSize: 16 }
-                            Image { id: art; anchors.fill: parent; source: modelData.cover; sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectCrop }
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Text {
-                                Layout.fillWidth: true; elide: Text.ElideRight
-                                text: modelData.title
-                                color: Theme.bright; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 1
-                            }
-                            Text {
-                                Layout.fillWidth: true; elide: Text.ElideRight
-                                text: modelData.artist + (modelData.number ? "  ·  #" + modelData.number : "")
-                                color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 2
-                            }
+                        text: modelData[1]
+                        lit: root.filter === modelData[0]
+                        fontSize: Theme.fontSize - 2
+                        onClicked: root.filter = modelData[0]
+                    }
+                }
+            }
+            PanelLabel {
+                visible: root.listed.length === 0
+                text: "nothing yet"
+                color: Theme.dim; font.pixelSize: Theme.fontSize - 1
+            }
+            ListView {
+                id: history
+                Layout.fillWidth: true
+                implicitHeight: Math.min(contentHeight, 260)
+                visible: root.listed.length > 0
+                clip: true
+                spacing: 6
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.listed
+                // the arrows scroll it; at either end they move on to the next control
+                activeFocusOnTab: contentHeight > height
+                keyNavigationEnabled: false
+                Keys.onPressed: e => {
+                    const d = e.key === Qt.Key_Down || e.key === Qt.Key_PageDown ? 1
+                        : e.key === Qt.Key_Up || e.key === Qt.Key_PageUp ? -1 : 0
+                    if (d === 0 || (d > 0 ? atYEnd : atYBeginning)) return
+                    const step = e.key === Qt.Key_PageDown || e.key === Qt.Key_PageUp ? height : 34
+                    contentY = Math.max(originY, Math.min(originY + contentHeight - height, contentY + d * step))
+                    e.accepted = true
+                }
+                Rectangle {
+                    parent: history
+                    anchors.fill: parent
+                    color: "transparent"
+                    border.color: Theme.accent
+                    border.width: 1
+                    visible: history.activeFocus
+                }
+                delegate: RowLayout {
+                    required property var modelData
+                    width: ListView.view.width
+                    spacing: 8
+                    Item {
+                        implicitWidth: 28; implicitHeight: 28
+                        Text { anchors.centerIn: parent; text: "♪"; visible: art.status !== Image.Ready; color: Theme.dim; font.pixelSize: 16 }
+                        Image { id: art; anchors.fill: parent; source: modelData.cover; sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectCrop }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Text {
+                            Layout.fillWidth: true; elide: Text.ElideRight
+                            text: modelData.title
+                            color: Theme.bright; font.family: Theme.font; font.pixelSize: Theme.fontSize - 1
                         }
                         Text {
-                            text: root.when(modelData.time) + (modelData.how === "auto" ? "  auto" : "")
-                            color: Theme.dim; font.family: Theme.barFont; font.pixelSize: Theme.fontSize - 3
+                            Layout.fillWidth: true; elide: Text.ElideRight
+                            text: modelData.artist + (modelData.number ? "  ·  #" + modelData.number : "")
+                            color: Theme.dim; font.family: Theme.font; font.pixelSize: Theme.fontSize - 2
                         }
+                    }
+                    Text {
+                        text: root.when(modelData.time) + (modelData.how === "auto" ? "  auto" : "")
+                        color: Theme.dim; font.family: Theme.font; font.pixelSize: Theme.fontSize - 3
                     }
                 }
             }

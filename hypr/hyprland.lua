@@ -8,7 +8,6 @@ local mod        = "SUPER"
 local alt        = "ALT"
 -- the terminal: SUPER+Return and the SUPER+A tile (exported below as TERMINAL)
 local terminal   = "kitty"
-local menu       = "hyprlauncher"
 -- Quickshell lock screen (quickshell-lock/, its own process, so the main shell cannot unlock it); plain hyprlock if it is down
 local lock       = "qs -p $HOME/.config/hypr/quickshell-lock ipc call lock lock || hyprlock"
 local screenshot = 'grim -g "$(slurp)" - | wl-copy -t image/png'
@@ -22,9 +21,6 @@ hl.env("TERMINAL", terminal)
 hl.env("SSH_AUTH_SOCK", os.getenv("HOME") .. "/.bitwarden-ssh-agent.sock") -- Bitwarden SSH agent for every app in the session
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
-
--- xwayland apps render at 1x and the app scales itself, instead of being upscaled blurry (onlyoffice: omni)
-hl.config({ xwayland = { force_zero_scaling = true } })
 
 -- xwayland apps render at 1x and the app scales itself, instead of being upscaled blurry (onlyoffice: omni)
 hl.config({ xwayland = { force_zero_scaling = true } })
@@ -132,7 +128,7 @@ bind("Menu",                        hl.dsp.exec_cmd("vicinae toggle"), "Vicinae 
 bind(mod .. " + period",            hl.dsp.exec_cmd("vicinae cmd launch core:search-emojis"), "Emoji picker (Vicinae)")
 bind(mod .. " + SHIFT + N",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call network toggle"), "network panel (wifi, mullvad, tailscale)")
 bind(mod .. " + M",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call audio toggle"), "audio panel (devices, mixer, priorities, pipes)")
-bind(mod .. " + D",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call display toggle"), "displays (only with several screens attached)")
+bind(mod .. " + D",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call display toggle"), "displays: mode, scale, rotation, arrangement")
 bind(mod .. " + C",                     hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call cast toggle"), "cast audio, a screen or a virtual screen to Chromecast / AirPlay / DLNA devices")
 bind(mod .. " + P",                    hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call progress toggle"), "task progress (builds, downloads)")
 bind(mod .. " + SHIFT + B",         hl.dsp.exec_cmd("qs -p $HOME/.config/hypr/quickshell ipc call bar toggle"), "dynamic bar colours on/off")
@@ -332,7 +328,7 @@ end)
 bind(mod .. " + S", hl.dsp.submap("session"), "session mode (lock, exit, reboot, poweroff)")
 hl.define_submap("session", "reset", function()
     bind("L",         hl.dsp.exec_cmd(lock),                  "lock")
-    bind("E",         hl.dsp.exit(),                          "exit Hyprland")
+    bind("SHIFT + E", hl.dsp.exit(),                          "exit Hyprland")
     bind("SHIFT + R", hl.dsp.exec_cmd("systemctl reboot"),    "reboot")
     bind("SHIFT + S", hl.dsp.exec_cmd("systemctl poweroff -i"), "power off")
     bind("Return",    hl.dsp.submap("reset"),                 "leave session mode")

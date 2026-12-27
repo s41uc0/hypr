@@ -13,11 +13,9 @@ ShellRoot {
     Notifications {}
     AiPrompt {}
     Help {}
-    Launcher {}
     NetworkPanel {}
     BluetoothPanel {}
     AudioPanel {}
-    ClipPanel {}
     ProgressPanel {}
     CalendarPanel {}
     Top2000Panel {}

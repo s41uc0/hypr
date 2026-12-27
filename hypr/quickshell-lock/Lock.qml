@@ -309,7 +309,7 @@ Scope {
                     anchors.right: parent.right
                     visible: root.total > 0
                     topPadding: root.spXs   // a separate note, so a step further from the date
-                    text: "at this rate, the odometer should arrive on " + Qt.formatDateTime(
+                    text: "nonstop from now, the odometer would arrive on " + Qt.formatDateTime(
                         new Date(time.date.getTime() + root.total * 1000 - root.pos), "d MMMM yyyy, HH:mm")
                     color: Theme.text
                     opacity: 0.55
@@ -337,13 +337,13 @@ Scope {
                 font { family: root.noteFont; pixelSize: 11 }
             }
 
-            // estimated finish, right of the progress bar, from the usual playing time per day
+            // estimated finish at your pace, right of the progress bar, from the usual playing time per day
             Text {
                 id: etaText
                 visible: root.eta !== null
                 y: 3 + root.spXs
                 anchors { right: parent.right; rightMargin: root.spXs }
-                text: root.eta ? "eta " + Qt.formatDate(root.eta, "d MMM yyyy") : ""
+                text: root.eta ? "at your pace: " + Qt.formatDate(root.eta, "d MMM yyyy") : ""
                 color: Theme.text
                 opacity: 0.75
                 font { family: root.noteFont; pixelSize: 11 }

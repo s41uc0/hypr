@@ -52,8 +52,9 @@ Scope {
     PanelWindow {
         visible: Notifs.centreOpen
         screen: DisplayState.primaryScreen
-        anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 8; right: 12 }
+        // under the bell when it was clicked, at the right edge otherwise
+        anchors { top: true; left: BarAnchor.has("notifications"); right: !BarAnchor.has("notifications") }
+        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("notifications", implicitWidth, screen ? screen.width : 1280) }
         implicitWidth: 380
         implicitHeight: 520
         color: "transparent"

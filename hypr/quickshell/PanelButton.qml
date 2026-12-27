@@ -13,7 +13,7 @@ Rectangle {
     implicitWidth: Math.max(24, t.implicitWidth + 16)
     implicitHeight: 24
     opacity: enabled ? 1 : 0.35
-    color: lit ? Theme.accent : (m.containsMouse ? Theme.line : Theme.bgAlt)
+    color: lit && enabled ? Theme.accent : (m.containsMouse ? Theme.line : Theme.bgAlt)
     border.color: activeFocus ? Theme.bright : "transparent"
     border.width: 1
     activeFocusOnTab: true
@@ -27,7 +27,7 @@ Rectangle {
         width: Math.min(implicitWidth, parent.width - 8)
         horizontalAlignment: Text.AlignHCenter
         font.pixelSize: btn.fontSize
-        color: btn.lit ? Theme.bg : btn.tone
+        color: btn.lit && btn.enabled ? Theme.bg : btn.tone
     }
     MouseArea {
         id: m

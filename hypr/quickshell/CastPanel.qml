@@ -2,11 +2,12 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 
-// `qs ipc call cast toggle|stop|start`: the cast section lives in the display panel (CastSection.qml)
+// The cast panel under the bar (SUPER+C, or the bar icon with one screen or while casting):
+// what to send and where to (CastSection.qml). `qs ipc call cast toggle|stop|start`.
 Scope {
     IpcHandler {
         target: "cast"
-        function toggle(): void { CastState.openCast(); DisplayState.panelOpen = !DisplayState.panelOpen }
+        function toggle(): void { CastState.toggle() }
         function stop(): void { CastState.stop() }
         // what the channel buttons do: the running cast moves to another channel ("" is the system output)
         function here(src: string): void { CastState.castHere(src) }
@@ -21,5 +22,27 @@ Scope {
             CastState.start(d); return "started"
         }
         function status(): string { return "spectrogram " + (CastState.spectro ? "on" : "off") + ", now playing " + (CastState.metadata ? "on" : "off") + " | " + CastState.mode + ":" + CastState.source + " | " + (CastState.casting ? "casting to " + CastState.castName : "idle") + (CastState.status ? " | " + CastState.status : "") }
+    }
+
+    Panel {
+        id: win
+        anchorName: "display"
+        open: CastState.panelOpen
+        onDismissed: CastState.panelOpen = false
+        onOpened: section.focusFirst()
+        implicitWidth: 500
+        implicitHeight: Math.min(640, section.implicitHeight + 2 * padding)
+
+        Flickable {
+            anchors.fill: parent
+            contentHeight: section.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            CastSection {
+                id: section
+                width: parent.width
+            }
+        }
     }
 }

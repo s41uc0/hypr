@@ -34,14 +34,17 @@ PanelWindow {
         onCleared: win.dismissed()
     }
 
-    onVisibleChanged: if (visible) { keys.forceActiveFocus(); opened(); Qt.callLater(win.focusFirst) }
+    onVisibleChanged: if (visible) { keys.forceActiveFocus(); Qt.callLater(win.begin) }
 
-    // the first control, unless the panel already put the focus somewhere itself
+    // focus the first control, then let the panel move it elsewhere (`onOpened`)
+    function begin() { focusFirst(); opened() }
+
+    // the first control, unless one has the focus already
     function focusFirst() {
         if (!keys.Window.activeFocusItem || keys.Window.activeFocusItem === keys) step(keys, true)
     }
-    // give the keyboard back to the panel (after a text field)
-    function takeFocus() { keys.forceActiveFocus() }
+    // give the keyboard back to the panel after a text field, which may have gone: to the first control
+    function takeFocus() { step(keys, true) }
     function step(item, forward) {
         const n = item.nextItemInFocusChain(forward)
         if (n && n !== item) n.forceActiveFocus()

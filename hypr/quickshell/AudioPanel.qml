@@ -1,8 +1,5 @@
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
-import Quickshell.Wayland
-import Quickshell.Widgets
 import Quickshell.Services.Pipewire
 import QtQuick
 import QtQuick.Layouts
@@ -19,124 +16,20 @@ Scope {
         function toggle(): void { AudioState.panelOpen = !AudioState.panelOpen }
     }
 
-    // clicking anywhere else closes the panel
-    HyprlandFocusGrab {
-        windows: [win]
-        active: AudioState.panelOpen
-        onCleared: AudioState.panelOpen = false
-    }
-
-    PanelWindow {
+    Panel {
         id: win
-        visible: AudioState.panelOpen
-        anchors { top: true; left: BarAnchor.has("audio"); right: !BarAnchor.has("audio") }
-        margins { top: Theme.barHeight + 4; right: 6; left: BarAnchor.left("audio", implicitWidth, win.screen ? win.screen.width : 1280) }
+        anchorName: "audio"
+        open: AudioState.panelOpen
+        onDismissed: AudioState.panelOpen = false
+        padding: 14
         implicitWidth: 940
-        implicitHeight: Math.min(760, col.implicitHeight + 28)
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        implicitHeight: Math.min(760, col.implicitHeight + 2 * padding)
 
-        readonly property color green: "#a3be8c"
-        readonly property color yellow: "#ebcb8b"
-        readonly property color red: "#bf616a"
-        readonly property color purple: "#b48ead"
-        readonly property color card: "#343b49"
-
-        onVisibleChanged: if (visible) { keys.forceActiveFocus(); Qt.callLater(win.focusFirst) }
-
-        // keyboard: arrows move between controls, Enter or Space presses one, sliders take left and right
-        function focusFirst() {
-            const n = keys.nextItemInFocusChain(true)
-            if (n && n !== keys) n.forceActiveFocus()
-        }
-        function step(item, forward) {
-            const n = item.nextItemInFocusChain(forward)
-            if (n) n.forceActiveFocus()
-        }
-        function nav(item, e) {
-            if (e.key === Qt.Key_Down || e.key === Qt.Key_Right) { step(item, true); e.accepted = true }
-            else if (e.key === Qt.Key_Up || e.key === Qt.Key_Left) { step(item, false); e.accepted = true }
-        }
         function activate(e) { return e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space }
-        // scroll the panel so the focused control is in view
-        function reveal(item) {
-            let f = item.parent
-            while (f && f.contentY === undefined) f = f.parent
-            if (!f) return
-            const y = item.mapToItem(f.contentItem, 0, 0).y
-            if (y < f.contentY) f.contentY = Math.max(0, y - 8)
-            else if (y + item.height > f.contentY + f.height) f.contentY = y + item.height - f.height + 8
-        }
 
-        component Label: Text {
-            color: Theme.text
-            font.family: Theme.font
-            font.pixelSize: Theme.fontSize
-            elide: Text.ElideRight
-        }
-        component Small: Label {
+        component Small: PanelLabel {
             color: Theme.dim
             font.pixelSize: Theme.fontSize - 2
-        }
-        component Btn: Rectangle {
-            id: btn
-            property alias text: t.text
-            property bool lit: false
-            property color tone: Theme.text
-            signal clicked
-            signal secondary
-            implicitWidth: t.implicitWidth + 20
-            implicitHeight: 24
-            color: lit ? Theme.accent : (m.containsMouse ? Theme.line : Theme.bgAlt)
-            border.color: activeFocus ? Theme.bright : "transparent"
-            border.width: 1
-            activeFocusOnTab: true
-            onActiveFocusChanged: if (activeFocus) win.reveal(btn)
-            Keys.onPressed: e => {
-                if (win.activate(e)) { btn.clicked(); e.accepted = true }
-                else if (e.key === Qt.Key_Delete) { btn.secondary(); e.accepted = true }
-                else win.nav(btn, e)
-            }
-            Label {
-                id: t
-                anchors.centerIn: parent
-                width: Math.min(implicitWidth, parent.width - 10)
-                horizontalAlignment: Text.AlignHCenter
-                color: btn.lit ? Theme.bg : btn.tone
-            }
-            MouseArea {
-                id: m
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: mouse => mouse.button === Qt.RightButton ? btn.secondary() : btn.clicked()
-            }
-        }
-        component Entry: Rectangle {
-            id: row
-            property alias text: l.text
-            property bool lit: false
-            property bool heading: false
-            signal clicked
-            Layout.fillWidth: true
-            implicitHeight: heading ? 22 : 26
-            color: !heading && (m.containsMouse || activeFocus) ? Theme.line : "transparent"
-            activeFocusOnTab: !heading
-            onActiveFocusChanged: if (activeFocus) win.reveal(row)
-            Keys.onPressed: e => {
-                if (win.activate(e)) { row.clicked(); e.accepted = true }
-                else win.nav(row, e)
-            }
-            Label {
-                id: l
-                anchors { left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                color: row.heading ? Theme.dim : (row.lit ? Theme.bright : Theme.text)
-                font.bold: row.lit
-                font.pixelSize: row.heading ? Theme.fontSize - 2 : Theme.fontSize
-            }
-            MouseArea { id: m; anchors.fill: parent; hoverEnabled: !row.heading; onClicked: if (!row.heading) row.clicked() }
         }
         // a coloured square or an outlined one, with a letter
         component Glyph: Rectangle {
@@ -153,12 +46,10 @@ Scope {
             border.width: outline || activeFocus ? 1 : 0
             activeFocusOnTab: clickable
             property bool clickable: false
-            onActiveFocusChanged: if (activeFocus) win.reveal(g)
             Keys.onPressed: e => {
                 if (win.activate(e)) { g.clicked(); e.accepted = true }
-                else win.nav(g, e)
             }
-            Label {
+            PanelLabel {
                 anchors.centerIn: parent
                 text: g.letter
                 color: g.outline ? g.tone : Theme.bg
@@ -194,7 +85,6 @@ Scope {
             Layout.fillWidth: true
             implicitHeight: 18
             activeFocusOnTab: true
-            onActiveFocusChanged: if (activeFocus) win.reveal(sl)
             // left/right: volume, M: mute, shift+up/down: move the channel, delete: remove it
             Keys.onPressed: e => {
                 if (e.key === Qt.Key_Left) { sl.moved(Math.max(0, sl.value - 0.05)); e.accepted = true }
@@ -203,7 +93,6 @@ Scope {
                 else if (e.key === Qt.Key_Delete) { sl.removeKey(); e.accepted = true }
                 else if ((e.modifiers & Qt.ShiftModifier) && e.key === Qt.Key_Up) { sl.reorder(-1); e.accepted = true }
                 else if ((e.modifiers & Qt.ShiftModifier) && e.key === Qt.Key_Down) { sl.reorder(1); e.accepted = true }
-                else win.nav(sl, e)
             }
             function pos(v) { return Math.max(0, Math.min(1, v / maxValue)) }
             Rectangle {
@@ -221,7 +110,7 @@ Scope {
                 y: 12
                 width: track.width * sl.shown
                 height: 3
-                color: sl.shown > 0.95 ? win.red : sl.shown > 0.85 ? win.yellow : win.green
+                color: sl.shown > 0.95 ? Theme.red : sl.shown > 0.85 ? Theme.yellow : Theme.green
             }
             MouseArea {
                 anchors.fill: parent
@@ -244,7 +133,6 @@ Scope {
             Layout.preferredWidth: 46
             implicitHeight: 20
             activeFocusOnTab: true
-            onActiveFocusChanged: if (activeFocus) win.reveal(pf)
             function begin() { editing = true; inp.text = String(Math.round(value * 100)); inp.forceActiveFocus(); inp.selectAll() }
             function commit() {
                 if (!editing) return
@@ -255,9 +143,8 @@ Scope {
             Keys.onPressed: e => {
                 if (pf.editing) return
                 if (win.activate(e)) { pf.begin(); e.accepted = true }
-                else win.nav(pf, e)
             }
-            Label {
+            PanelLabel {
                 visible: !pf.editing
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 text: AudioState.percent(pf.value)
@@ -283,27 +170,14 @@ Scope {
                     onActiveFocusChanged: if (!activeFocus) pf.commit()
                     Keys.onEscapePressed: { pf.editing = false; pf.forceActiveFocus() }
                 }
-                Label { anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } text: "%"; color: Theme.dim }
+                PanelLabel { anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } text: "%"; color: Theme.dim }
             }
         }
         // a small media control
-        component Mini: Item {
-            id: mb
-            property string glyph: ""
-            property bool on: true
-            signal clicked
-            implicitWidth: 20
+        component Mini: PanelButton {
+            implicitWidth: 22
             implicitHeight: 20
-            activeFocusOnTab: true
-            opacity: on ? 1 : 0.35
-            onActiveFocusChanged: if (activeFocus) win.reveal(mb)
-            Keys.onPressed: e => {
-                if (win.activate(e)) { if (mb.on) mb.clicked(); e.accepted = true }
-                else win.nav(mb, e)
-            }
-            Rectangle { anchors.fill: parent; color: mm.containsMouse || mb.activeFocus ? Theme.line : "transparent" }
-            Label { anchors.centerIn: parent; text: mb.glyph; font.pixelSize: 11; elide: Text.ElideNone }
-            MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; onClicked: if (mb.on) mb.clicked() }
+            fontSize: 11
         }
         // master volume of an output: slider, level, percentage
         component Master: RowLayout {
@@ -370,7 +244,7 @@ Scope {
                 Item {
                     Layout.preferredWidth: 14
                     Layout.fillHeight: true
-                    Label { anchors.centerIn: parent; text: "≡"; color: Theme.dim }
+                    PanelLabel { anchors.centerIn: parent; text: "≡"; color: Theme.dim }
                     MouseArea {
                         id: grab
                         anchors.fill: parent
@@ -386,28 +260,33 @@ Scope {
                         }
                     }
                 }
-                Label { text: row.index + 1; color: win.yellow; Layout.preferredWidth: 12 }
+                PanelLabel { text: row.index + 1; color: Theme.yellow; Layout.preferredWidth: 12 }
 
                 // what it is; click to mute
                 Item {
                     Layout.preferredWidth: 18
                     Layout.preferredHeight: 18
                     opacity: row.muted ? 0.35 : 1
-                    IconImage {
+                    MonoIcon {
                         visible: row.ch !== null && row.ch.kind === "app"
                         anchors.fill: parent
-                        source: Quickshell.iconPath(row.entry ? row.entry.icon : (row.ch ? row.ch.key.toLowerCase() : ""), "application-x-executable")
+                        name: row.entry ? row.entry.icon : (row.ch ? row.ch.key.toLowerCase() : "")
+                    }
+                    StatIcon {
+                        visible: row.ch !== null && (row.ch.kind === "mic" || row.ch.key === "system")
+                        anchors.centerIn: parent
+                        kind: row.ch && row.ch.kind === "mic" ? "mic" : "volume"
                     }
                     Glyph {
-                        visible: row.ch !== null && row.ch.kind !== "app"
+                        visible: row.ch !== null && row.ch.kind === "out" && row.ch.key !== "system"
                         anchors.fill: parent
-                        letter: row.ch && row.ch.kind === "mic" ? "M" : (row.ch && row.ch.key === "system" ? "♪" : "◇")
-                        tone: row.ch && row.ch.kind === "mic" ? "#88c0d0" : (row.ch && row.ch.key === "system" ? Theme.accent : win.purple)
-                        outline: row.ch !== null && row.ch.kind === "out"
+                        letter: "◇"
+                        tone: Theme.text
+                        outline: true
                     }
                     MouseArea { anchors.fill: parent; onClicked: if (row.ch) AudioState.toggleMute(row.oid, row.ch) }
                 }
-                Label {
+                PanelLabel {
                     text: row.ch ? AudioState.chLabel(row.ch) : ""
                     color: Theme.bright
                     Layout.preferredWidth: 130
@@ -434,9 +313,9 @@ Scope {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
                         visible: row.player !== null
-                        Mini { glyph: "\uf048"; on: row.player !== null && row.player.canGoPrevious; onClicked: row.player.previous() }
-                        Mini { glyph: row.player !== null && row.player.isPlaying ? "\uf04c" : "\uf04b"; on: row.player !== null && row.player.canTogglePlaying; onClicked: row.player.togglePlaying() }
-                        Mini { glyph: "\uf051"; on: row.player !== null && row.player.canGoNext; onClicked: row.player.next() }
+                        Mini { text: "\uf048"; enabled: row.player !== null && row.player.canGoPrevious; onClicked: row.player.previous() }
+                        Mini { text: row.player !== null && row.player.isPlaying ? "\uf04c" : "\uf04b"; enabled: row.player !== null && row.player.canTogglePlaying; onClicked: row.player.togglePlaying() }
+                        Mini { text: "\uf051"; enabled: row.player !== null && row.player.canGoNext; onClicked: row.player.next() }
                     }
                 }
 
@@ -451,12 +330,12 @@ Scope {
                         Item {
                             implicitWidth: duckBtn.visible ? duckBtn.implicitWidth : duckEdit.implicitWidth
                             implicitHeight: 20
-                            Btn {
+                            PanelButton {
                                 id: duckBtn
                                 visible: !row.editing
                                 implicitHeight: 20
                                 text: row.ch && row.ch.duck > 0 ? "lowers " + row.ch.duck + "%" : "ducking off"
-                                color: row.ch && row.ch.duck > 0 ? win.yellow : Theme.bgAlt
+                                color: row.ch && row.ch.duck > 0 ? Theme.yellow : Theme.bgAlt
                                 tone: row.ch && row.ch.duck > 0 ? Theme.bg : Theme.dim
                                 onClicked: { row.editing = true; duckIn.text = row.ch && row.ch.duck > 0 ? String(row.ch.duck) : ""; duckIn.forceActiveFocus() }
                                 onSecondary: if (row.ch) AudioState.setChannel(row.oid, row.cid, { duck: 0 })
@@ -478,11 +357,11 @@ Scope {
                                 visible: row.editing
                                 implicitWidth: 96
                                 implicitHeight: 20
-                                color: win.yellow
+                                color: Theme.yellow
                                 Row {
                                     anchors.centerIn: parent
                                     spacing: 4
-                                    Label { text: "lowers"; color: Theme.bg }
+                                    PanelLabel { text: "lowers"; color: Theme.bg }
                                     TextInput {
                                         id: duckIn
                                         width: 28
@@ -502,25 +381,22 @@ Scope {
                                         onActiveFocusChanged: if (!activeFocus) commit()
                                         Keys.onEscapePressed: row.editing = false
                                     }
-                                    Label { text: "%"; color: Theme.bg }
+                                    PanelLabel { text: "%"; color: Theme.bg }
                                 }
                             }
                         }
-                        Small { visible: row.gain > 0.5; text: "now −" + Math.round(row.gain) + "%"; color: win.yellow }
+                        Small { visible: row.gain > 0.5; text: "now −" + Math.round(row.gain) + "%"; color: Theme.yellow }
                     }
                 }
-                Item {
-                    id: rm
-                    Layout.preferredWidth: 14
-                    Layout.fillHeight: true
-                    activeFocusOnTab: true
-                    onActiveFocusChanged: if (activeFocus) win.reveal(rm)
-                    Keys.onPressed: e => {
-                        if (win.activate(e)) { AudioState.removeChannel(row.oid, row.cid); e.accepted = true }
-                        else win.nav(rm, e)
-                    }
-                    Label { anchors.centerIn: parent; text: "×"; color: rm.activeFocus ? Theme.bright : Theme.dim }
-                    MouseArea { anchors.fill: parent; onClicked: AudioState.removeChannel(row.oid, row.cid) }
+                PanelButton {
+                    text: "×"
+                    tone: Theme.dim
+                    color: "transparent"
+                    implicitWidth: 18
+                    implicitHeight: 20
+                    Layout.preferredWidth: 18
+                    onClicked: AudioState.removeChannel(row.oid, row.cid)
+                    onSecondary: AudioState.removeChannel(row.oid, row.cid)
                 }
             }
         }
@@ -539,8 +415,8 @@ Scope {
             Layout.fillWidth: true
             implicitHeight: body.implicitHeight + 24
             visible: o !== null && oid === col.cur
-            color: win.card
-            border.color: system ? Theme.line : win.purple
+            color: Theme.card
+            border.color: system ? Theme.line : Theme.purple
             border.width: 1
 
             PwNodePeakMonitor { id: mon; node: card.sink; enabled: AudioState.panelOpen }
@@ -557,14 +433,14 @@ Scope {
                         size: 28
                         clickable: true
                         letter: card.system ? "♪" : "◇"
-                        tone: card.system ? Theme.accent : win.purple
+                        tone: card.system ? Theme.accent : Theme.purple
                         onClicked: AudioState.menu = card.rootOpen ? "" : card.oid + ":root"
                     }
                     ColumnLayout {
                         Layout.preferredWidth: 210
                         spacing: 0
-                        Label { text: card.o ? card.o.name : ""; color: Theme.bright; font.bold: true; Layout.fillWidth: true }
-                        Label {
+                        PanelLabel { text: card.o ? card.o.name : ""; color: Theme.bright; font.bold: true; Layout.fillWidth: true }
+                        PanelLabel {
                             visible: card.system
                             text: "plays on  " + (AudioState.defaultSink ? AudioState.deviceLabel(AudioState.defaultSink) : "nothing") + "  ▾"
                             color: Theme.accent
@@ -586,9 +462,9 @@ Scope {
                             else AudioState.setOutput(card.oid, { muted: !card.o.muted })
                         }
                     }
-                    Btn {
+                    PanelButton {
                         text: card.o && card.o.ducking ? "ducking on" : "ducking off"
-                        tone: card.o && card.o.ducking ? win.yellow : Theme.dim
+                        tone: card.o && card.o.ducking ? Theme.yellow : Theme.dim
                         onClicked: AudioState.setOutput(card.oid, { ducking: !card.o.ducking })
                     }
                 }
@@ -599,36 +475,36 @@ Scope {
                     spacing: 8
                     readonly property string src: card.system ? "" : "hypr_out_" + card.oid
                     readonly property bool mine: CastState.casting && CastState.castSource === "audio:" + src
-                    Label {
+                    PanelLabel {
                         Layout.fillWidth: true
                         text: parent.mine ? "playing on  " + CastState.castName : "plays on this computer"
-                        color: parent.mine ? win.green : Theme.dim
+                        color: parent.mine ? Theme.green : Theme.dim
                         elide: Text.ElideRight
                     }
                     // a cast is running to some device from another channel: one click moves it to this channel
-                    Btn {
+                    PanelButton {
                         visible: !parent.mine && CastState.casting && CastState.mode === "audio" && CastState.castSource.startsWith("audio:")
                         text: "cast here  →  " + CastState.castName
                         lit: true
                         onClicked: CastState.castHere(parent.src)
                     }
-                    Btn {
+                    PanelButton {
                         visible: parent.mine
                         text: "stop"
-                        tone: win.red
+                        tone: Theme.red
                         onClicked: CastState.stop()
                     }
-                    Btn {
+                    PanelButton {
                         text: "now playing  " + (CastState.metadata ? "on" : "off")
                         lit: CastState.metadata
                         onClicked: CastState.metadata = !CastState.metadata
                     }
-                    Btn {
+                    PanelButton {
                         text: "spectrogram  " + (CastState.spectro ? "on" : "off")
                         lit: CastState.spectro
                         onClicked: CastState.spectro = !CastState.spectro
                     }
-                    Btn {
+                    PanelButton {
                         text: "play on…  ▾"
                         lit: AudioState.menu === card.oid + ":cast"
                         onClicked: AudioState.menu = AudioState.menu === card.oid + ":cast" ? "" : card.oid + ":cast"
@@ -638,7 +514,7 @@ Scope {
                     visible: AudioState.menu === card.oid + ":cast"
                     Layout.fillWidth: true
                     spacing: 0
-                    Label { visible: CastState.groups.length === 0; text: CastState.scanning ? "looking for devices…" : "no devices found"; color: Theme.dim; leftPadding: 8; topPadding: 4; bottomPadding: 4 }
+                    PanelLabel { visible: CastState.groups.length === 0; text: CastState.scanning ? "looking for devices…" : "no devices found"; color: Theme.dim; leftPadding: 8; topPadding: 4; bottomPadding: 4 }
                     Repeater {
                         model: AudioState.menu === card.oid + ":cast" ? CastState.groups : []
                         delegate: Rectangle {
@@ -650,11 +526,11 @@ Scope {
                             RowLayout {
                                 anchors { fill: parent; leftMargin: 10; rightMargin: 6 }
                                 spacing: 6
-                                Label { text: devRow.modelData.name; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                                PanelLabel { text: devRow.modelData.name; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
                                 Repeater {
                                     // AirPlay devices that are not paired yet are paired in the display panel's Cast tab
                                     model: devRow.modelData.devs.filter(d => d.kind !== "airplay" || d.paired)
-                                    delegate: Btn {
+                                    delegate: PanelButton {
                                         required property var modelData
                                         text: ({ chromecast: "Chromecast", airplay: "AirPlay", dlna: "DLNA" })[modelData.kind]
                                         onClicked: {
@@ -668,7 +544,7 @@ Scope {
                         }
                     }
                 }
-                Label { visible: CastState.status !== "" && !CastState.casting; text: CastState.status; color: win.red; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: Theme.fontSize - 2 }
+                PanelLabel { visible: CastState.status !== "" && !CastState.casting; text: CastState.status; color: Theme.red; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: Theme.fontSize - 2 }
 
                 // click the icon: which device it plays on (system output), or its name, who uses it as a mic, remove
                 ColumnLayout {
@@ -678,7 +554,7 @@ Scope {
 
                     Repeater {
                         model: card.system && card.rootOpen ? AudioState.sinks : []
-                        delegate: Entry {
+                        delegate: PanelRow {
                             required property var modelData
                             text: AudioState.deviceLabel(modelData)
                             lit: AudioState.defaultSink === modelData
@@ -688,7 +564,7 @@ Scope {
 
                     Repeater {
                         model: card.system && card.rootOpen ? AudioState.profiles : []
-                        delegate: Entry {
+                        delegate: PanelRow {
                             required property var modelData
                             text: modelData.label
                             lit: modelData.active
@@ -720,9 +596,9 @@ Scope {
                             }
                         }
                         Item { Layout.fillWidth: true }
-                        Btn {
+                        PanelButton {
                             text: card.confirm ? "remove it?" : "remove"
-                            tone: win.red
+                            tone: Theme.red
                             onClicked: { if (card.confirm) { AudioState.menu = ""; AudioState.removeOutput(card.oid) } else card.confirm = true }
                         }
                     }
@@ -733,14 +609,14 @@ Scope {
                         Small { text: "mic of"; height: 24; verticalAlignment: Text.AlignVCenter }
                         Repeater {
                             model: !card.system && card.rootOpen ? AudioState.micUsers(card.oid) : []
-                            delegate: Btn {
+                            delegate: PanelButton {
                                 required property var modelData
                                 text: AudioState.appName(modelData) + "  ×"
                                 lit: true
                                 onClicked: AudioState.route(modelData, null)
                             }
                         }
-                        Btn {
+                        PanelButton {
                             text: "+ app"
                             lit: AudioState.menu === card.oid + ":apps"
                             onClicked: AudioState.menu = AudioState.menu === card.oid + ":apps" ? card.oid + ":root" : card.oid + ":apps"
@@ -748,7 +624,7 @@ Scope {
                     }
                     Repeater {
                         model: !card.system && AudioState.menu === card.oid + ":apps" ? AudioState.captures.map(n => ({ node: n, oid: card.oid })) : []
-                        delegate: Entry {
+                        delegate: PanelRow {
                             required property var modelData
                             text: AudioState.appName(modelData.node)
                             onClicked: {
@@ -767,9 +643,9 @@ Scope {
                         visible: card.count > 1
                         Layout.preferredWidth: 44
                         Layout.fillHeight: true
-                        Small { id: winsLabel; anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 4 } text: "wins"; color: win.yellow }
-                        Rectangle { anchors { top: winsLabel.bottom; bottom: arrow.top; horizontalCenter: parent.horizontalCenter; topMargin: 4; bottomMargin: 4 } width: 1; color: win.yellow }
-                        Small { id: arrow; anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 30 } text: "▼"; color: win.yellow }
+                        Small { id: winsLabel; anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 4 } text: "wins"; color: Theme.yellow }
+                        Rectangle { anchors { top: winsLabel.bottom; bottom: arrow.top; horizontalCenter: parent.horizontalCenter; topMargin: 4; bottomMargin: 4 } width: 1; color: Theme.yellow }
+                        Small { id: arrow; anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 30 } text: "▼"; color: Theme.yellow }
                     }
                     ColumnLayout {
                         id: rowsCol
@@ -782,7 +658,7 @@ Scope {
                         }
                         RowLayout {
                             Layout.fillWidth: true
-                            Btn {
+                            PanelButton {
                                 text: "+ add channel"
                                 lit: AudioState.menu === card.oid + ":add"
                                 onClicked: AudioState.menu = AudioState.menu === card.oid + ":add" ? "" : card.oid + ":add"
@@ -795,7 +671,7 @@ Scope {
                             spacing: 0
                             Repeater {
                                 model: AudioState.menu === card.oid + ":add" ? AudioState.addOptions(card.oid) : []
-                                delegate: Entry {
+                                delegate: PanelRow {
                                     required property var modelData
                                     heading: modelData.heading !== undefined
                                     text: heading ? modelData.heading : modelData.label
@@ -811,151 +687,138 @@ Scope {
             }
         }
 
-        Rectangle {
+        Flickable {
             anchors.fill: parent
-            color: Theme.bg
-            border.color: Theme.line
-            border.width: 1
+            contentHeight: col.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
 
-            FocusScope {
-                id: keys
-                anchors.fill: parent
-                Keys.onEscapePressed: AudioState.panelOpen = false
-                Keys.onPressed: e => { if (e.key === Qt.Key_Down || e.key === Qt.Key_Up || e.key === Qt.Key_Left || e.key === Qt.Key_Right) { win.focusFirst(); e.accepted = true } }
+            ColumnLayout {
+                id: col
+                property bool editDefault: false
+                property string tab: "system"      // the output shown
+                readonly property string cur: AudioState.outIds.includes(tab) ? tab : "system"
+                width: parent.width
+                spacing: 12
 
-                Flickable {
-                    anchors { fill: parent; margins: 14 }
-                    contentHeight: col.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-
-                    ColumnLayout {
-                        id: col
-                        property bool editDefault: false
-                        property string tab: "system"      // the output shown
-                        readonly property string cur: AudioState.outIds.includes(tab) ? tab : "system"
-                        width: parent.width
-                        spacing: 12
-
-                        // header: the default microphone, and whether anything is coming in
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Label { text: "Outputs"; color: Theme.bright; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
-                            // the amount new channels are lowered by (0 is off); click to type
-                            Item {
-                                implicitWidth: ddBtn.visible ? ddBtn.implicitWidth : ddEdit.implicitWidth
-                                implicitHeight: 24
-                                Btn {
-                                    id: ddBtn
-                                    visible: !col.editDefault
-                                    text: "ducking by default  " + (AudioState.cfg.duckDefault === undefined ? 50 : AudioState.cfg.duckDefault) + "%"
-                                    onClicked: { col.editDefault = true; ddIn.text = String(AudioState.cfg.duckDefault === undefined ? 50 : AudioState.cfg.duckDefault); ddIn.forceActiveFocus() }
-                                }
-                                Rectangle {
-                                    id: ddEdit
-                                    visible: col.editDefault
-                                    implicitWidth: 190
-                                    implicitHeight: 24
-                                    color: Theme.bgAlt
-                                    Row {
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        Label { text: "ducking by default"; color: Theme.dim }
-                                        TextInput {
-                                            id: ddIn
-                                            width: 30
-                                            color: Theme.bright
-                                            font.family: Theme.font
-                                            font.pixelSize: Theme.fontSize
-                                            selectByMouse: true
-                                            function commit() {
-                                                if (!col.editDefault) return
-                                                col.editDefault = false
-                                                const v = parseFloat(text.replace(",", "."))
-                                                if (!isNaN(v)) AudioState.setDuckDefault(Math.round(v))
-                                            }
-                                            onAccepted: commit()
-                                            onActiveFocusChanged: if (!activeFocus) commit()
-                                            Keys.onEscapePressed: col.editDefault = false
-                                        }
-                                        Label { text: "%"; color: Theme.dim }
-                                    }
-                                }
-                            }
-                            Small { text: "my mic" }
-                            Btn {
-                                text: (AudioState.defaultSource ? AudioState.deviceLabel(AudioState.defaultSource) : "none") + "  ▾"
-                                lit: AudioState.menu === "mic"
-                                onClicked: AudioState.menu = AudioState.menu === "mic" ? "" : "mic"
-                            }
-                            Rectangle { width: 8; height: 8; radius: 4; color: AudioState.speaking ? win.green : Theme.line }
-                            Label { text: AudioState.speaking ? "you're talking" : "quiet"; color: AudioState.speaking ? win.green : Theme.dim }
+                // header: the default microphone, and whether anything is coming in
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    StatIcon { kind: "volume"; color: Theme.accent }
+                    PanelLabel { text: "Outputs"; color: Theme.accent; font.bold: true; Layout.fillWidth: true }
+                    // the amount new channels are lowered by (0 is off); click to type
+                    Item {
+                        implicitWidth: ddBtn.visible ? ddBtn.implicitWidth : ddEdit.implicitWidth
+                        implicitHeight: 24
+                        PanelButton {
+                            id: ddBtn
+                            visible: !col.editDefault
+                            text: "ducking by default  " + (AudioState.cfg.duckDefault === undefined ? 50 : AudioState.cfg.duckDefault) + "%"
+                            onClicked: { col.editDefault = true; ddIn.text = String(AudioState.cfg.duckDefault === undefined ? 50 : AudioState.cfg.duckDefault); ddIn.forceActiveFocus() }
                         }
-                        ColumnLayout {
-                            visible: AudioState.menu === "mic"
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Repeater {
-                                model: AudioState.menu === "mic" ? AudioState.sources : []
-                                delegate: Entry {
-                                    required property var modelData
-                                    text: AudioState.deviceLabel(modelData)
-                                    lit: AudioState.defaultSource === modelData
-                                    onClicked: { AudioState.setDefaultSource(modelData); AudioState.menu = "" }
-                                }
-                            }
-                        }
-                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
-
-                        // one tab per output (the system output and your virtual ones)
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 6
-                            Repeater {
-                                model: AudioState.outIds
-                                delegate: Btn {
-                                    required property string modelData
-                                    readonly property var out: AudioState.outById(modelData)
-                                    text: (modelData === "system" ? "System" : (out ? out.name : "")) + (CastState.casting && CastState.castOid === (modelData === "system" ? "" : modelData) && CastState.castSource.startsWith("audio:") ? "  ▶" : "")
-                                    lit: col.cur === modelData
-                                    onClicked: { col.tab = modelData; AudioState.menu = "" }
-                                }
-                            }
-                            // add a virtual output: just a name
-                            Btn { visible: AudioState.menu !== "new"; text: "+  add output"; tone: Theme.dim; onClicked: AudioState.menu = "new" }
-                            Rectangle {
-                                visible: AudioState.menu === "new"
-                                implicitWidth: 170
-                                implicitHeight: 24
-                                color: Theme.bgAlt
-                                border.color: Theme.accent
-                                border.width: 1
+                        Rectangle {
+                            id: ddEdit
+                            visible: col.editDefault
+                            implicitWidth: 190
+                            implicitHeight: 24
+                            color: Theme.bgAlt
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                PanelLabel { text: "ducking by default"; color: Theme.dim }
                                 TextInput {
-                                    id: newName
-                                    anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                                    verticalAlignment: TextInput.AlignVCenter
+                                    id: ddIn
+                                    width: 30
                                     color: Theme.bright
                                     font.family: Theme.font
                                     font.pixelSize: Theme.fontSize
                                     selectByMouse: true
-                                    clip: true
-                                    onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
-                                    onAccepted: { AudioState.addOutput(text); AudioState.menu = "" }
-                                    Keys.onEscapePressed: AudioState.menu = ""
+                                    function commit() {
+                                        if (!col.editDefault) return
+                                        col.editDefault = false
+                                        const v = parseFloat(text.replace(",", "."))
+                                        if (!isNaN(v)) AudioState.setDuckDefault(Math.round(v))
+                                    }
+                                    onAccepted: commit()
+                                    onActiveFocusChanged: if (!activeFocus) commit()
+                                    Keys.onEscapePressed: col.editDefault = false
                                 }
+                                PanelLabel { text: "%"; color: Theme.dim }
                             }
-                            Btn { visible: AudioState.menu === "new"; text: "add"; lit: true; onClicked: { AudioState.addOutput(newName.text); AudioState.menu = "" } }
-                            Btn { visible: AudioState.menu === "new"; text: "cancel"; tone: Theme.dim; onClicked: AudioState.menu = "" }
                         }
+                    }
+                    Small { text: "my mic" }
+                    PanelButton {
+                        text: (AudioState.defaultSource ? AudioState.deviceLabel(AudioState.defaultSource) : "none") + "  ▾"
+                        lit: AudioState.menu === "mic"
+                        onClicked: AudioState.menu = AudioState.menu === "mic" ? "" : "mic"
+                    }
+                    Rectangle { width: 8; height: 8; radius: 4; color: AudioState.speaking ? Theme.green : Theme.line }
+                    PanelLabel { text: AudioState.speaking ? "you're talking" : "quiet"; color: AudioState.speaking ? Theme.green : Theme.dim }
+                }
+                ColumnLayout {
+                    visible: AudioState.menu === "mic"
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Repeater {
+                        model: AudioState.menu === "mic" ? AudioState.sources : []
+                        delegate: PanelRow {
+                            required property var modelData
+                            text: AudioState.deviceLabel(modelData)
+                            lit: AudioState.defaultSource === modelData
+                            onClicked: { AudioState.setDefaultSource(modelData); AudioState.menu = "" }
+                        }
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
 
-                        Repeater {
-                            model: AudioState.outIds.length
-                            delegate: Card {
-                                required property int index
-                                oid: AudioState.outIds[index]
-                            }
+                // one tab per output (the system output and your virtual ones)
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: AudioState.outIds
+                        delegate: PanelButton {
+                            required property string modelData
+                            readonly property var out: AudioState.outById(modelData)
+                            text: (modelData === "system" ? "System" : (out ? out.name : "")) + (CastState.casting && CastState.castOid === (modelData === "system" ? "" : modelData) && CastState.castSource.startsWith("audio:") ? "  ▶" : "")
+                            lit: col.cur === modelData
+                            onClicked: { col.tab = modelData; AudioState.menu = "" }
                         }
+                    }
+                    // add a virtual output: just a name
+                    PanelButton { visible: AudioState.menu !== "new"; text: "+  add output"; tone: Theme.dim; onClicked: AudioState.menu = "new" }
+                    Rectangle {
+                        visible: AudioState.menu === "new"
+                        implicitWidth: 170
+                        implicitHeight: 24
+                        color: Theme.bgAlt
+                        border.color: Theme.accent
+                        border.width: 1
+                        TextInput {
+                            id: newName
+                            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.bright
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            selectByMouse: true
+                            clip: true
+                            onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
+                            onAccepted: { AudioState.addOutput(text); AudioState.menu = "" }
+                            Keys.onEscapePressed: { AudioState.menu = ""; win.takeFocus() }
+                        }
+                    }
+                    PanelButton { visible: AudioState.menu === "new"; text: "add"; lit: true; onClicked: { AudioState.addOutput(newName.text); AudioState.menu = "" } }
+                    PanelButton { visible: AudioState.menu === "new"; text: "cancel"; tone: Theme.dim; onClicked: AudioState.menu = "" }
+                }
+
+                Repeater {
+                    model: AudioState.outIds.length
+                    delegate: Card {
+                        required property int index
+                        oid: AudioState.outIds[index]
                     }
                 }
             }

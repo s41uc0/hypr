@@ -1,7 +1,5 @@
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
-import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Shapes
@@ -13,37 +11,24 @@ Scope {
         function toggle(): void { Top2000State.open = !Top2000State.open }
     }
 
-    HyprlandFocusGrab {
-        windows: [win]
-        active: Top2000State.open
-        onCleared: Top2000State.open = false
+    // the bar says where its item is; the panel opens under it
+    Connections {
+        target: Top2000State
+        function onAnchorXChanged() { if (Top2000State.anchorX >= 0) BarAnchor.set("top2000", Top2000State.anchorX) }
     }
 
-    PanelWindow {
+    Panel {
         id: win
-        visible: Top2000State.open
-        // centred under the bar item, kept on the screen; the right edge when the item's place is not known
-        anchors { top: true; left: Top2000State.anchorX >= 0; right: Top2000State.anchorX < 0 }
-        margins {
-            top: Theme.barHeight + 4
-            right: 6
-            left: Math.max(6, Math.min((win.screen ? win.screen.width : 1280) - implicitWidth - 6, Top2000State.anchorX - implicitWidth / 2))
-        }
+        anchorName: "top2000"
+        open: Top2000State.open
+        onDismissed: Top2000State.open = false
+        frame: "#e6001e"
         implicitWidth: 320
-        implicitHeight: col.implicitHeight + 24
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
-
-        Keys.onEscapePressed: Top2000State.open = false
+        implicitHeight: col.implicitHeight + 2 * padding
 
         Rectangle {
             id: card
-            anchors.fill: parent
-            radius: 8
-            border.color: "#e6001e"
-            border.width: 1
+            anchors { fill: parent; margins: 1 - win.padding }    // the whole panel inside the frame
             clip: true
             // blackish grey, a touch lighter at the top
             gradient: Gradient {
@@ -88,7 +73,7 @@ Scope {
 
             ColumnLayout {
                 id: col
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: win.padding - 1 }
                 spacing: 6
 
                 RowLayout {
@@ -160,29 +145,33 @@ Scope {
                     Layout.fillWidth: true
                     Layout.topMargin: 4
                     spacing: 8
-                    Rectangle {
+                    PanelButton {
+                        id: playButton
                         Layout.fillWidth: true
                         implicitHeight: 30
-                        radius: 15
                         color: Top2000State.playing ? "#ffffff" : "transparent"
                         border.color: "#ffffff"
                         border.width: 2
+                        onClicked: Top2000State.toggle()
                         Text {
                             anchors.centerIn: parent
                             text: Top2000State.playing ? "■  stop" : "▶  play"
                             color: Top2000State.playing ? "#e6001e" : "#ffffff"
                             font.family: Theme.barFont; font.weight: Font.Bold; font.pixelSize: Theme.fontSize
                         }
-                        MouseArea { anchors.fill: parent; onClicked: Top2000State.toggle() }
+                        // focus ring, outside the white edge
+                        Rectangle { anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.color: Theme.yellow; border.width: 2; visible: playButton.activeFocus }
                     }
-                    // video toggle: a small round dot with a camera icon; on, the visual radio plays in its own window
-                    Rectangle {
+                    // video toggle: a camera icon; on, the visual radio plays in its own window
+                    PanelButton {
+                        id: videoButton
                         implicitWidth: 30
                         implicitHeight: 30
-                        radius: 15
                         color: Top2000State.video ? "#ffffff" : "transparent"
                         border.color: "#ffffff"
                         border.width: 2
+                        // video starts playing on its own; switching it off goes back to audio
+                        onClicked: Top2000State.toggleVideo()
                         // a drawn camera (a font glyph is never quite centred): body and lens, 15x10 in the middle
                         Item {
                             id: cam
@@ -202,8 +191,7 @@ Scope {
                                 }
                             }
                         }
-                        // video starts playing on its own; switching it off goes back to audio
-                        MouseArea { anchors.fill: parent; onClicked: Top2000State.toggleVideo() }
+                        Rectangle { anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.color: Theme.yellow; border.width: 2; visible: videoButton.activeFocus }
                     }
                 }
             }

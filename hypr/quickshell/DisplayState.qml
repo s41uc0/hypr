@@ -15,7 +15,7 @@ Scope {
     // [{ id, name, desc, mode, modes, scale, transform, disabled, mirror, x, y, w, h }] in left to right order
     property var monitors: []
     readonly property int enabledCount: monitors.filter(m => !m.disabled).length
-    // the bar item and panel exist only while more than one output is attached
+    // several outputs attached: without that there is nothing to arrange
     readonly property bool multi: monitors.length > 1
 
     // set key -> { screen id -> { mode, scale, transform, x, y, disabled, mirror (a screen id or "") } }
@@ -126,7 +126,7 @@ Scope {
                 // hyprland says which screen is mirrored by its id
                 const nameOf = {}
                 for (const m of list) nameOf[m.id] = m.name
-                root.monitors = list.map(m => ({
+                const next = list.map(m => ({
                     id: ids[m.name],
                     name: m.name,
                     desc: m.description,
@@ -138,6 +138,7 @@ Scope {
                     mirror: m.mirrorOf && m.mirrorOf !== "none" ? (nameOf[m.mirrorOf] || m.mirrorOf) : "",
                     x: m.x, y: m.y, w: m.width, h: m.height
                 }))
+                if (JSON.stringify(next) !== JSON.stringify(root.monitors)) root.monitors = next
                 const key = root.keyOf(root.monitors)
                 if (key !== root.setKey) {
                     root.setKey = key
