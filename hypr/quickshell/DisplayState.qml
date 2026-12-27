@@ -49,8 +49,7 @@ Scope {
     // The screens in use in workspace order: workspace k belongs to screen k, so the primary is first,
     // then the others from left to right. hyprland.lua gets it as screen_order and pins the workspaces.
     readonly property string orderKey: {
-        // cast-window: the virtual screen a cast window is hidden on (cast.py), no workspace of its own
-        const names = placed.slice().sort((a, b) => a.x - b.x).map(m => m.name).filter(n => n !== "cast-window")
+        const names = placed.slice().sort((a, b) => a.x - b.x).map(m => m.name)
         const p = names.indexOf(primaryName)
         if (p > 0) names.unshift(names.splice(p, 1)[0])
         return names.join("\n")
@@ -126,6 +125,9 @@ Scope {
             onStreamFinished: {
                 let list = []
                 try { list = JSON.parse(text) } catch (e) { return }
+                // cast-window (cast.py) is the cast's own: no layout, no remembered state (a switched off one of before
+                // would switch it off as it appears, and there would be nothing to record)
+                list = list.filter(m => m.name !== "cast-window")
                 list.sort((a, b) => a.x - b.x)
                 // two identical screens without a serial get a counter, in the order of their names
                 const seen = {}
@@ -406,7 +408,8 @@ Scope {
             if (!s) return
             const target = s.mirror ? byId[s.mirror] : null
             entries.push({ name: m.name, mode: m.modes.includes(s.mode) ? s.mode : m.mode, scale: s.scale, transform: s.transform,
-                           x: s.x, y: s.y, disabled: s.disabled, mirror: target ? target.name : "" })
+                           x: s.x, y: s.y, disabled: s.disabled && !m.headless,   // a new virtual screen is made to be used
+                           mirror: target ? target.name : "" })
         }
         const same = entries.every(e => sameAs(find(e.name), e))
         restoredKey = setKey

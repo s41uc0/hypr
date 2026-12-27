@@ -828,9 +828,11 @@ class Window:
         # scale as a laptop screen, so it looks on the TV as it does here
         self.screen = "cast-window"
         hypr("eval", f'hl.workspace_rule({{ workspace = "name:cast", monitor = "{self.screen}", default = true }})\n'
-                     f'hl.monitor({{ output = "{self.screen}", mode = "1920x1080@60", position = "auto-right", scale = 1.5 }})')
+                     f'hl.monitor({{ output = "{self.screen}", mode = "1920x1080@60", position = "auto-right", scale = 1.5, disabled = false, mirror = "none" }})')
         hypr("output", "create", "headless", self.screen)
         time.sleep(2)   # the workspaces are arranged 1.5s after a screen appears
+        if self.win["pinned"]:   # a pinned window stays on its screen until it is unpinned
+            dispatch(f'hl.dsp.window.pin({{ action = "unset", {self.sel} }})')
         dispatch(f'hl.dsp.window.move({{ workspace = "name:cast", follow = false, {self.sel} }})')
         dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "set", {self.sel} }})')
         dispatch(f'hl.dsp.window.set_prop({{ prop = "opaque", value = "1", {self.sel} }})')   # no wallpaper through it
@@ -866,6 +868,10 @@ class Window:
             w = self.win["workspace"]
             back = str(w["id"]) if w["id"] > 0 else w["name"] if w["name"].startswith("special:") else "name:" + w["name"]
             dispatch(f'hl.dsp.window.move({{ workspace = "{back}", follow = false, {self.sel} }})')
+            if self.win["floating"] and not self.win["fullscreen"]:
+                dispatch(f'hl.dsp.window.move({{ x = {self.win["at"][0]}, y = {self.win["at"][1]}, {self.sel} }})')
+            if self.win["pinned"]:
+                dispatch(f'hl.dsp.window.pin({{ action = "set", {self.sel} }})')
         hypr("output", "remove", self.screen)
         self.sink.terminate()
 
