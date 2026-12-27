@@ -600,7 +600,7 @@ Variants {
                             text: modelData
                             color: Theme.live
                             font.family: Theme.barFont
-                            font.pixelSize: 10
+                            font.pixelSize: 8
                             font.weight: Font.DemiBold
                         }
                     }
