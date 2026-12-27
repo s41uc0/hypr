@@ -18,7 +18,10 @@ Item {
     property bool settled: false
     Timer { running: true; interval: 4000; onTriggered: root.settled = true }
 
-    readonly property bool dynamic: BarColors.dynamicBar && settled && !DisplayState.releasing.includes(output.name)
+    // virtual screens (HEADLESS-*, cast-window) are never captured: they are removed by the cast and by
+    // hyprctl without releasing first, which is that same segfault
+    readonly property bool virtual: /^(HEADLESS-|cast-window$)/.test(output.name)
+    readonly property bool dynamic: BarColors.dynamicBar && settled && !virtual && !DisplayState.releasing.includes(output.name)
     readonly property int stops: 128      // colours across the bar (10 px each: sharp edges between windows stay sharp)
 
     // Something on the screen: the workspace this screen shows has windows. Then the bar joins the window
