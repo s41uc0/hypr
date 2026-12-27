@@ -197,7 +197,9 @@ ws_override = {}
 
 local function screens_in_order()
     local present, list = {}, {}
-    for _, m in ipairs(hl.get_monitors()) do present[m.name] = m end
+    for _, m in ipairs(hl.get_monitors()) do
+        if m.name ~= "cast-window" then present[m.name] = m end   -- a cast window is hidden there (cast.py)
+    end
     for _, name in ipairs(screen_order or {}) do
         if present[name] then
             list[#list + 1] = present[name]

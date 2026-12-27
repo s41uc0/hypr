@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import "controls"
 
 // What the cast panel shows: what is casting (with Stop), what to send (a screen, a new virtual screen,
-// audio) and the devices to send it to. `card`: only what is casting (the hover card).
+// a window, audio) and the devices to send it to. `card`: only what is casting (the hover card).
 ColumnLayout {
     id: section
     spacing: Theme.m
@@ -82,7 +82,7 @@ ColumnLayout {
         visible: !section.card
         Layout.fillWidth: true
         fill: true
-        model: [{ id: "screen", text: "Screen" }, { id: "monitor", text: "New screen" }, { id: "audio", text: "Audio" }]
+        model: [{ id: "screen", text: "Screen" }, { id: "monitor", text: "New screen" }, { id: "window", text: "Window" }, { id: "audio", text: "Audio" }]
         current: CastState.mode
         onPicked: id => CastState.setMode(id)
     }
@@ -96,6 +96,21 @@ ColumnLayout {
         current: CastState.source
         // a running audio cast moves to the picked channel
         onPicked: id => { if (CastState.mode === "audio") CastState.castHere(id); else CastState.source = id }
+    }
+
+    Dropdown {
+        visible: !section.card && CastState.mode === "window"
+        Layout.fillWidth: true
+        items: CastState.windows.map(w => ({ id: w.address, text: w.title, icon: Icons.display }))
+        current: CastState.source
+        onPicked: id => CastState.source = id
+    }
+    Switch {
+        visible: !section.card && CastState.mode === "window"
+        Layout.fillWidth: true
+        text: "Hide from desktop"
+        checked: CastState.hideWindow
+        onToggled: CastState.hideWindow = !CastState.hideWindow
     }
 
     ColumnLayout {

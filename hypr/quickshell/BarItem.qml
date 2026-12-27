@@ -28,9 +28,11 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: !item.plain
-        color: item.lit ? Theme.raised : mouse.containsMouse ? Qt.alpha(Theme.text, 0.18) : Qt.alpha(Theme.text, 0)
+        color: item.lit ? Theme.raised : hover.hovered ? Qt.alpha(Theme.text, 0.18) : Qt.alpha(Theme.text, 0)
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     }
+    // not the MouseArea's containsMouse: that stays on after the pointer went to a panel's surface
+    HoverHandler { id: hover }
     Row {
         id: row
         anchors.centerIn: parent
@@ -40,7 +42,6 @@ Item {
         id: mouse
         anchors.fill: parent
         enabled: !item.tucked
-        hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onClicked: m => item.clicked(m)
         onWheel: w => item.wheel(w)

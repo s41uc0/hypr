@@ -32,7 +32,7 @@ Scope {
         hoverable: CastState.casting
         onPinRequested: CastState.panelOpen = true
         onDismissed: CastState.panelOpen = false
-        onOpened: section.focusFirst()
+        onOpened: { if (CastState.mode === "window") CastState.listWindows(); section.focusFirst() }
         padding: Theme.m
         implicitWidth: 360
         implicitHeight: Math.min(640, section.implicitHeight + 2 * padding)

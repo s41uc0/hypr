@@ -49,7 +49,8 @@ Scope {
     // The screens in use in workspace order: workspace k belongs to screen k, so the primary is first,
     // then the others from left to right. hyprland.lua gets it as screen_order and pins the workspaces.
     readonly property string orderKey: {
-        const names = placed.slice().sort((a, b) => a.x - b.x).map(m => m.name)
+        // cast-window: the virtual screen a cast window is hidden on (cast.py), no workspace of its own
+        const names = placed.slice().sort((a, b) => a.x - b.x).map(m => m.name).filter(n => n !== "cast-window")
         const p = names.indexOf(primaryName)
         if (p > 0) names.unshift(names.splice(p, 1)[0])
         return names.join("\n")

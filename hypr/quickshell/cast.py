@@ -214,6 +214,9 @@ class Pipeline:
                                    stdin=rec.stdout, stdout=subprocess.PIPE, stderr=dn)
             rec.stdout.close(); self.procs = [rec, enc]
         else:
+            # a window: its own sound, and either the screen it is hidden on (out=NAME) or the window itself (id=N)
+            sound = "hypr_cast_win" if self.kind == "window" else ""
+            src, _, what = self.arg.partition("=") if self.kind == "window" else ("out", "", self.arg)
             # the GPU encodes when there is one (VAAPI), else x264 on the CPU. For our own player (fmp4) latency comes
             # before quality: 720p, no B-frames, one frame in flight, a fixed low bitrate, a keyframe every half second
             dev = "/dev/dri/renderD128"
@@ -226,9 +229,22 @@ class Pipeline:
                 enc_args = ["-c", "libx264", "-x", "yuv420p", "-F", f"scale=w={w}:h={h}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p",
                             "-p", "level=4.1", "-p", "preset=ultrafast", "-p", "tune=zerolatency"]
             # -D: a frame every time, also while the screen stands still (else the pieces stop coming and the TV keeps loading)
-            vid = subprocess.Popen(PDS + ["wf-recorder", "-y", "-D", "-o", self.arg, "-r", "30"] + enc_args + ["-p", "g=60" if self.fmp4 else "g=150", "-m", "mpegts", "-f", "/dev/stdout"],
-                                   stdout=subprocess.PIPE, stderr=dn, env=env)
-            rec = subprocess.Popen(PDS + self.audio_cmd("", "20ms" if self.fmp4 else None), stdout=subprocess.PIPE, stderr=dn)
+            cap = None
+            if src == "out":
+                vid = subprocess.Popen(PDS + ["wf-recorder", "-y", "-D", "-o", what, "-r", "30"] + enc_args + ["-p", "g=60" if self.fmp4 else "g=150", "-m", "mpegts", "-f", "/dev/stdout"],
+                                       stdout=subprocess.PIPE, stderr=dn, env=env)
+            else:
+                cap = subprocess.Popen(PDS + [os.path.join(os.environ["HYPR_WINCAP"], "bin", "hypr-wincap"), what, str(w), str(h), "30"], stdout=subprocess.PIPE, stderr=None)
+                if "h264_vaapi" in enc_args:
+                    pre, enc_out = ["-vaapi_device", dev], ["-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi"]
+                    if self.fmp4: enc_out += ["-bf", "0", "-async_depth", "1", "-b:v", "3500000", "-maxrate", os.environ.get("CAST_MAXRATE", "10000000"), "-rc_mode", os.environ.get("CAST_RC", "VBR")]
+                else:
+                    pre, enc_out = [], ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-level", "4.1", "-preset", "ultrafast", "-tune", "zerolatency"]
+                vid = subprocess.Popen(PDS + ["ffmpeg", "-loglevel", "error"] + pre + ["-use_wallclock_as_timestamps", "1", "-f", "rawvideo", "-pix_fmt", "bgr0",
+                                       "-s", f"{w}x{h}", "-framerate", "30", "-i", "-"] + enc_out + ["-g", "60" if self.fmp4 else "150", "-flush_packets", "1", "-f", "mpegts", "pipe:1"],
+                                       stdin=cap.stdout, stdout=subprocess.PIPE, stderr=dn, env=env)
+                cap.stdout.close()
+            rec = subprocess.Popen(PDS + self.audio_cmd(sound, "20ms" if self.fmp4 else None), stdout=subprocess.PIPE, stderr=dn)
             ar, aw = os.pipe()
             low = ["-fflags", "+nobuffer", "-flags", "low_delay", "-probesize", "65536", "-analyzeduration", "0"] if self.fmp4 else []
             out = (["-af", "aresample=async=1", "-flush_packets", "1", "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
@@ -259,7 +275,7 @@ class Pipeline:
                     try: os.close(aw)
                     except Exception: pass
             threading.Thread(target=pump, daemon=True).start()
-            self.procs = [vid, rec, enc]
+            self.procs = ([cap] if cap else []) + [vid, rec, enc]
         return self.procs[-1].stdout
 
     def stop(self):
@@ -791,6 +807,88 @@ def dlna(control, action, **args):
     urllib.request.urlopen(rq, timeout=8).read()
 
 
+def clients():
+    return {c["address"]: c for c in json.loads(hypr("clients", "-j") or "[]")}
+
+
+def dispatch(what):
+    hypr("eval", f"hl.dispatch({what})")
+
+
+def descends(pid, parent):
+    """whether a process is `parent` or comes from it (a browser plays its sound from a child)"""
+    while pid > 1:
+        if pid == parent: return True
+        try: pid = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1])
+        except Exception: return False
+    return False
+
+
+class Window:
+    """One window that is cast. hide: it goes full screen to a virtual screen of its own, else it stays where it is. Its
+    program's sound goes into a silent output (heard on the TV, not here). stop() puts everything back."""
+    def __init__(self, address, hide, stop):
+        self.win = clients().get(address)
+        if not self.win: raise SystemExit("error: that window is gone")
+        self.sel = f'window = "address:{address}"'
+        self.made, self.moved, self.done = None, set(), threading.Event()
+        self.sink = subprocess.Popen(PDS + ["pw-loopback", "-n", "hypr-cast-win", "-i", 'media.class=Audio/Sink node.name=hypr_cast_win node.description="Window cast"',
+                                            "-o", "node.passive=true node.autoconnect=false"], stderr=subprocess.DEVNULL)
+        for _ in range(50):   # it has to be there before pw-record asks for it, or the stream never starts
+            if "hypr_cast_win" in subprocess.run(["pw-dump"], capture_output=True, text=True).stdout: break
+            time.sleep(0.1)
+        if hide:
+            # a screen with that name takes no numbered workspace (hyprland.lua): it shows one of its own, "cast"
+            self.made = "cast-window"
+            hypr("eval", f'hl.workspace_rule({{ workspace = "name:cast", monitor = "{self.made}", default = true }})\n'
+                         f'hl.monitor({{ output = "{self.made}", mode = "1920x1080@60", position = "auto-right", scale = 1 }})')
+            hypr("output", "create", "headless", self.made)
+            time.sleep(2)   # the workspaces are arranged 1.5s after a screen appears
+            dispatch(f'hl.dsp.window.move({{ workspace = "name:cast", follow = false, {self.sel} }})')
+            dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "set", {self.sel} }})')
+            self.source = "out=" + self.made
+        else:   # it keeps drawing while its workspace is not shown
+            dispatch(f'hl.dsp.window.set_prop({{ prop = "render_unfocused", value = "1", {self.sel} }})')
+            self.source = "id=" + self.win["stableId"]
+        self.watcher = threading.Thread(target=self.watch, args=(address, stop), daemon=True); self.watcher.start()
+
+    def watch(self, address, stop):
+        """the sound of programs that start later, and the end of the cast when the window closes"""
+        while not self.done.is_set():
+            try:
+                objs = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True).stdout)
+                props = [(o["id"], (o.get("info") or {}).get("props") or {}) for o in objs if o.get("type", "").endswith("Node")]
+                serial = next((p.get("object.serial") for _, p in props if p.get("node.name") == "hypr_cast_win"), None)
+                pids = {o["id"]: ((o.get("info") or {}).get("props") or {}).get("pipewire.sec.pid") for o in objs if o.get("type", "").endswith("Client")}
+                for i, p in props:
+                    if serial is not None and i not in self.moved and p.get("media.class") == "Stream/Output/Audio" \
+                            and descends(int(p.get("application.process.id") or pids.get(p.get("client.id")) or 0), self.win["pid"]):
+                        subprocess.run(["pw-metadata", "-n", "default", str(i), "target.object", str(serial), "Spa:Id"], capture_output=True)
+                        self.moved.add(i)
+                if address not in clients(): stop.set()
+            except Exception as e:
+                print("note:", e, file=sys.stderr, flush=True)
+            self.done.wait(1)
+
+    def stop(self):
+        self.done.set(); self.watcher.join(3)
+        for i in self.moved:
+            subprocess.run(["pw-metadata", "-n", "default", "-d", str(i), "target.object"], capture_output=True)
+        if self.win["address"] in clients():
+            if self.made:
+                # out of full screen; a window that was maximized or full screen before is that again
+                dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "unset", {self.sel} }})')
+                if self.win["fullscreen"]:
+                    dispatch(f'hl.dsp.window.fullscreen({{ mode = "{"maximized" if self.win["fullscreen"] == 1 else "fullscreen"}", action = "set", {self.sel} }})')
+                w = self.win["workspace"]
+                back = str(w["id"]) if w["id"] > 0 else w["name"] if w["name"].startswith("special:") else "name:" + w["name"]
+                dispatch(f'hl.dsp.window.move({{ workspace = "{back}", follow = false, {self.sel} }})')
+            else:
+                dispatch(f'hl.dsp.window.set_prop({{ prop = "render_unfocused", value = "unset", {self.sel} }})')
+        if self.made: hypr("output", "remove", self.made)
+        self.sink.terminate()
+
+
 def start(kind, name, addr, port, mode, arg):
     made = None
     if mode.startswith("monitor:"):   # a virtual screen next to the others
@@ -800,15 +898,20 @@ def start(kind, name, addr, port, mode, arg):
         size = mode.split(":", 1)[1] or "1920x1080"
         hypr("eval", f'hl.monitor({{output="{made}", mode="{size}@60", position="auto-right", scale=1}})')
         mode = "screen:" + made
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *a: stop.set())
+    window = None
+    if mode.startswith("window:"):   # window:ADDRESS:HIDE
+        _, address, hide = mode.split(":")
+        window = Window(address, hide == "1", stop)
+        mode = "window:" + window.source
     threading.Thread(target=np_reader, daemon=True).start()
     local_ip.dev = None
     ip = local_ip(addr)
     own = kind == "chromecast" and not os.environ.get("CAST_HLS")   # our own receiver page, low latency
     srv, ctype = serve(mode, local_ip.dev, ip, kind == "chromecast", own, addr)
     url = f"http://{ip}:{srv.server_address[1]}/" + ("player.html" if own else "stream.mp3" if ctype == "audio/mpeg" else "live.m3u8")
-    stop = threading.Event()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *a: stop.set())
     cleanup = lambda: None
     try:
         if kind == "chromecast":
@@ -903,6 +1006,7 @@ def start(kind, name, addr, port, mode, arg):
         srv.shutdown()
         if hasattr(srv, "stop_video"): srv.stop_video()
         if made: hypr("output", "remove", made)
+        if window: window.stop()
 
 
 if __name__ == "__main__":

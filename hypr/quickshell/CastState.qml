@@ -5,7 +5,7 @@ import Quickshell.Services.Pipewire
 import QtQuick
 
 // Casting (cast.sh / cast.py): devices found on the network (Chromecast, AirPlay, DLNA) and one running cast.
-// What is cast: audio (the system output or a mixer output), a screen, or a new virtual screen.
+// What is cast: audio (the system output or a mixer output), a screen, a new virtual screen, or one window.
 Item {
     id: root
     property bool panelOpen: false     // the cast panel (CastPanel.qml)
@@ -34,6 +34,7 @@ Item {
     readonly property string castWhat: {
         const at = castSource.indexOf(":"), kind = castSource.slice(0, at), src = castSource.slice(at + 1)
         if (kind === "audio") return sourceName(src) + (npPlayer && npPlayer.trackTitle ? " · " + npPlayer.trackTitle : "")
+        if (kind === "window") return castTitle
         if (kind === "monitor") return "new screen, " + monitorSize.replace("x", " × ")
         return Quickshell.screens.length > 1 ? "screen " + src : "this screen"
     }
@@ -47,11 +48,25 @@ Item {
     // at most one volume command per 150 ms while the slider is dragged
     Timer { id: volumeSoon; interval: 150; onTriggered: if (caster.running && root.tvVolume >= 0) caster.write(JSON.stringify({ cmd: "volume", level: root.tvVolume }) + "\n") }
 
-    property string mode: "screen"     // screen | monitor | audio (the mixer is for audio)
-    property string source: Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""   // audio: "" (system output) or a mixer output node; screen: output name
+    property string mode: "screen"     // screen | monitor | window | audio (the mixer is for audio)
+    property string source: Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""   // audio: "" (system output) or a mixer output node; screen: output name; window: its address
     property string monitorSize: "1920x1080"
     property bool metadata: true       // what is playing (title, cover, ...) on the receiver of an audio cast
     property bool spectro: true        // the spectrogram on the receiver of an audio cast (switched live)
+    property bool hideWindow: true     // a cast window leaves the desktop (to a virtual screen) while it is cast
+    property var windows: []           // the open windows: { address, title, class }
+    property string castTitle: ""      // of the window being cast
+    function listWindows() { lister.running = true }
+    Process {
+        id: lister
+        command: ["hyprctl", "clients", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try { root.windows = JSON.parse(text).filter(c => c.mapped).map(c => ({ address: c.address, title: c.title || c.class, app: c.class })) } catch (e) {}
+                if (root.mode === "window" && !root.windows.some(w => w.address === root.source)) root.source = root.windows.length > 0 ? root.windows[0].address : ""
+            }
+        }
+    }
 
     // The cast panel and the display panel: one of them at most (each closes the other). which: "cast" | "displays"
     function show(which) {
@@ -62,6 +77,7 @@ Item {
     // the panel opens on the type used last, with a source that is there
     function prepare() {
         if (mode === "screen" && !Quickshell.screens.some(s => s.name === source)) source = Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
+        if (mode === "window") listWindows()
         if (mode === "audio" && source !== "" && !AudioState.cfg.outputs.some(o => "hypr_out_" + o.id === source)) source = ""
     }
     // what to send, chosen in the panel: audio starts at the system output, a screen at the first one
@@ -69,12 +85,13 @@ Item {
         if (m === mode) return
         mode = m
         source = m === "screen" && Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
+        if (m === "window") listWindows()
     }
     function scan() { if (!scanning) { scanning = true; scanner.running = true } }
     onPanelOpenChanged: if (panelOpen) { DisplayState.panelOpen = false; prepare(); scan() }
     Connections { target: AudioState; function onPanelOpenChanged() { if (AudioState.panelOpen) root.scan() } }
 
-    readonly property string spec: mode === "audio" ? "audio:" + source : mode === "screen" ? "screen:" + source : "monitor:" + monitorSize
+    readonly property string spec: mode === "audio" ? "audio:" + source : mode === "screen" ? "screen:" + source : mode === "window" ? "window:" + source + (hideWindow ? ":1" : ":0") : "monitor:" + monitorSize
 
     // Starting a cast while one runs: the same device and an audio channel to an audio channel on a Chromecast (our own receiver
     // page) switches live: cast.py is told the new source and the page reconnects its streams, the TV app stays. Anything else
@@ -106,6 +123,10 @@ Item {
         startNow(d)
     }
     function startNow(d) {
+        if (mode === "window") {
+            if (source === "") return
+            castTitle = (windows.find(w => w.address === source) || {}).title || "window"
+        }
         castDev = d
         castName = d.name; castKey = d.kind + d.addr; status = ""; live = false; tvVolume = -1
         caster.command = ["sh", Quickshell.shellPath("cast.sh"), "start", d.kind, d.name, d.addr, String(d.port), spec].concat(d.control ? [d.control] : [])
@@ -113,7 +134,8 @@ Item {
         if (castOid !== "") AudioState.castMute(castOid, true)
         castSource = mode + ":" + source
         // a screen: the sound goes along (and goes quiet here), through a silent output that becomes the default first
-        if (mode !== "audio") { AudioState.castRedirect = true; startSoon.restart() } else caster.running = true
+        // a window takes only its own program's sound (cast.py)
+        if (mode === "screen" || mode === "monitor") { AudioState.castRedirect = true; startSoon.restart() } else caster.running = true
     }
     function stop() {
         const unstarted = startSoon.running    // a screen cast that waits for its sound: there is no process to end
@@ -163,7 +185,8 @@ Item {
                 const d = JSON.parse(text())
                 if (typeof d.spectro === "boolean") root.spectro = d.spectro
                 if (typeof d.metadata === "boolean") root.metadata = d.metadata
-                if (["screen", "monitor", "audio"].includes(d.mode) && !root.casting) root.setMode(d.mode)
+                if (typeof d.hideWindow === "boolean") root.hideWindow = d.hideWindow
+                if (["screen", "monitor", "window", "audio"].includes(d.mode) && !root.casting) root.setMode(d.mode)
             } catch (e) {}
             root.loaded = true
         }
@@ -172,7 +195,8 @@ Item {
     onSpectroChanged: if (loaded) saveSoon.restart()
     onMetadataChanged: if (loaded) saveSoon.restart()
     onModeChanged: if (loaded) saveSoon.restart()
-    Timer { id: saveSoon; interval: 300; onTriggered: prefs.setText(JSON.stringify({ spectro: root.spectro, metadata: root.metadata, mode: root.mode })) }
+    onHideWindowChanged: if (loaded) saveSoon.restart()
+    Timer { id: saveSoon; interval: 300; onTriggered: prefs.setText(JSON.stringify({ spectro: root.spectro, metadata: root.metadata, mode: root.mode, hideWindow: root.hideWindow })) }
 
     Process {
         id: scanner
