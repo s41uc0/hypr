@@ -592,7 +592,7 @@ Variants {
                         model: (Net.tailscaleUp ? ["T"] : []).concat(Net.mullvadUp ? ["M"] : [])
                         delegate: Text {
                             required property string modelData
-                            x: modelData === "T" ? parent.width / 2 - 5 - width : parent.width / 2 + 5
+                            x: modelData === "T" ? parent.width / 2 - 4 - width : parent.width / 2 + 4
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: -3
                             width: 11
