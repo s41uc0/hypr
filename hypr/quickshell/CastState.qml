@@ -59,9 +59,13 @@ Item {
     function listWindows() { lister.running = true }
     // the cast panel with the window that has the focus picked (SUPER+SHIFT+C)
     property bool pickFocused: false
+    property bool typeDevice: false    // opened that way: typing goes into the device field
+    signal deviceTyping()
     function showActiveWindow() {
         pickFocused = true; mode = "window"
+        typeDevice = true
         if (panelOpen) listWindows(); else panelOpen = true   // opening lists them
+        deviceTyping()
     }
     Process {
         id: lister
@@ -100,7 +104,7 @@ Item {
         if (m === "window") listWindows()
     }
     function scan() { if (!scanning) { scanning = true; scanner.running = true } }
-    onPanelOpenChanged: if (panelOpen) { DisplayState.panelOpen = false; prepare(); scan() }
+    onPanelOpenChanged: if (panelOpen) { DisplayState.panelOpen = false; prepare(); scan() } else typeDevice = false
     Connections { target: AudioState; function onPanelOpenChanged() { if (AudioState.panelOpen) root.scan() } }
 
     readonly property string spec: mode === "audio" ? "audio:" + source : mode === "screen" ? "screen:" + source : mode === "window" ? "window:" + source : "monitor:" + monitorSize

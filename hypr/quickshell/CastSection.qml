@@ -10,7 +10,29 @@ ColumnLayout {
     spacing: Theme.m
     property bool card: false
 
-    function focusFirst() { if (!CastState.casting) what.focusCurrent() }
+    function focusFirst() {
+        if (CastState.typeDevice) typeName()
+        else if (!CastState.casting) what.focusCurrent()
+    }
+    function typeName() { filter.clear(); filter.focusInput() }
+    Connections { target: CastState; function onDeviceTyping() { if (!section.card) section.typeName() } }
+
+    // AirPlay speakers (no video) cannot show a screen
+    function audioOnly(d) { return CastState.mode !== "audio" && !d.video }
+    function matches(d) { return d.name.toLowerCase().includes(filter.text.trim().toLowerCase()) }
+    // what Enter in the device field casts to: the first match, a Chromecast before the other protocols of a device
+    readonly property var target: {
+        if (filter.text.trim() === "") return null
+        const found = CastState.devices.filter(d => matches(d) && !audioOnly(d))
+        return found.find(d => d.kind === "chromecast") || found[0] || null
+    }
+    function castTarget() {
+        const d = target
+        if (!d) return
+        if (d.kind === "airplay" && !d.paired) { CastState.pair(d); return }
+        CastState.start(d)
+        CastState.panelOpen = false
+    }
 
     readonly property var kindNames: ({ chromecast: "Chromecast", airplay: "AirPlay", dlna: "DLNA" })
     readonly property color stateColor: CastState.connecting ? Theme.change : Theme.live
@@ -120,6 +142,13 @@ ColumnLayout {
             detail: CastState.scanning ? "searching…" : CastState.devices.length === 0 ? "none found" : ""
             IconBtn { icon: Icons.rotate; lit: CastState.scanning; implicitWidth: 32; onClicked: CastState.scan() }
         }
+        TextField {
+            id: filter
+            visible: !section.card
+            Layout.fillWidth: true
+            placeholder: "Device"
+            onAccepted: section.castTarget()
+        }
         // by index, so a rescan keeps the rows and the focus
         Repeater {
             model: CastState.devices.length
@@ -128,8 +157,9 @@ ColumnLayout {
                 readonly property var dev: CastState.devices[index] || ({ name: "", kind: "", addr: "", video: true })
                 readonly property bool active: CastState.castKey === dev.kind + dev.addr
                 readonly property bool unpaired: dev.kind === "airplay" && !dev.paired
-                // AirPlay speakers (no video) cannot show a screen
-                readonly property bool audioOnly: CastState.mode !== "audio" && !dev.video
+                readonly property bool audioOnly: section.audioOnly(dev)
+                visible: section.card || section.matches(dev)
+                color: hot || (section.target && section.target.kind + section.target.addr === dev.kind + dev.addr) ? Theme.raised : "transparent"
                 Layout.fillWidth: true
                 indent: Theme.s
                 endPad: Theme.s
