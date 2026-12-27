@@ -322,13 +322,13 @@ Variants {
                 BarSlot { name: "song" }
             }
 
-            // displays: only with more than one screen attached
+            // displays: tucked away like the other slide-outs, also with one screen
             BarItem {
                 id: displayItem
                 name: "display"
                 x: castItem.x + castItem.width
                 height: parent.height
-                tucked: !((DisplayState.multi && mid.show) || DisplayState.panelOpen)
+                tucked: !(mid.show || DisplayState.panelOpen)
                 lit: DisplayState.panelOpen
                 onClicked: {
                     if (DisplayState.panelOpen) DisplayState.panelOpen = false
