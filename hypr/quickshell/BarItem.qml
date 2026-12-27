@@ -9,6 +9,7 @@ Item {
     property bool inRow: false    // in the right-hand row
     property bool lit: false
     property bool tucked: false
+    property bool plain: false     // no background: the item says its state itself
     property int padding: Theme.m
     property int minWidth: 36
     property alias spacing: row.spacing
@@ -26,6 +27,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
+        visible: !item.plain
         color: item.lit ? Theme.raised : mouse.containsMouse ? Qt.alpha(Theme.text, 0.18) : Qt.alpha(Theme.text, 0)
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     }

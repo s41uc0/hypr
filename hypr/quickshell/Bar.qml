@@ -162,6 +162,7 @@ Variants {
                 x: clockItem.x + clockItem.width
                 height: parent.height
                 tucked: !(mid.show || CastState.casting || CastState.panelOpen)
+                plain: CastState.casting    // the green icon and line say it
                 onClicked: CastState.toggle()
                 // orange while connecting, green with a line under it while live
                 Item {
