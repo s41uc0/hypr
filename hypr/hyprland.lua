@@ -21,6 +21,9 @@ hl.env("TERMINAL", terminal)
 hl.env("SSH_AUTH_SOCK", os.getenv("HOME") .. "/.bitwarden-ssh-agent.sock") -- Bitwarden SSH agent for every app in the session
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
+-- the screen a cast window goes to (cast.py): out of the pointer's reach, also after a reload
+hl.monitor({ output = "cast-window", mode = "1920x1080@60", position = "0x20000", scale = 1.5 })
+hl.workspace_rule({ workspace = "name:cast", monitor = "cast-window", default = true })
 
 -- xwayland apps render at 1x and the app scales itself, instead of being upscaled blurry (onlyoffice: omni)
 hl.config({ xwayland = { force_zero_scaling = true } })

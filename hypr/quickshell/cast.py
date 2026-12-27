@@ -872,6 +872,11 @@ class Window:
                 dispatch(f'hl.dsp.window.move({{ x = {self.win["at"][0]}, y = {self.win["at"][1]}, {self.sel} }})')
             if self.win["pinned"]:
                 dispatch(f'hl.dsp.window.pin({{ action = "set", {self.sel} }})')
+        # anything else that ended up there comes back to the screen in use
+        here = json.loads(hypr("activeworkspace", "-j"))["id"]
+        for a, c in clients().items():
+            if c["workspace"]["name"] == "cast" and here > 0:
+                dispatch(f'hl.dsp.window.move({{ workspace = "{here}", follow = false, window = "address:{a}" }})')
         hypr("output", "remove", self.screen)
         self.sink.terminate()
 

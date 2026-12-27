@@ -364,6 +364,7 @@ Scope {
         interval: 3000; running: true
         onTriggered: {
             if (CastState.casting) return
+            Quickshell.execDetached(["hyprctl", "output", "remove", "cast-window"])   // no-op when it is not there
             root.castMute("", false)
             if (root.castPrev !== "") root.restoreSink()
             Quickshell.execDetached(["python3", Quickshell.shellPath("keep.py"), "stop", "hypr-cast"])
