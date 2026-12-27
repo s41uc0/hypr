@@ -82,8 +82,8 @@ Variants {
 
         SystemClock { id: clock; precision: SystemClock.Minutes }
 
-        // middle: date and time, the bell on its left; what is playing and cast on its right (tucked away until they matter).
-        // Hovering there also slides out the clipboard further left, and the displays and tray icons further right.
+        // middle: date and time, on its left the bell and further out displays and cast, what is playing on its right (tucked
+        // away until they matter). Hovering there also slides out the clipboard further left and the tray icons further right.
         Item {
             id: mid
             anchors.fill: parent
@@ -143,7 +143,7 @@ Variants {
 
             Item {
                 id: leftSlide
-                x: bellItem.x - width
+                x: castItem.x - width
                 height: parent.height
                 width: clip.implicitWidth
                 BarItem {
@@ -159,7 +159,7 @@ Variants {
             BarItem {
                 id: castItem
                 name: "cast"
-                x: songItem.x + songItem.width
+                x: displayItem.x - width
                 height: parent.height
                 tucked: !(mid.show || CastState.casting || CastState.panelOpen)
                 plain: CastState.casting    // the green icon says it
@@ -293,9 +293,9 @@ Variants {
                         anchors.verticalCenter: parent.verticalCenter
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 450 } }
-                        // gives way to the right-hand row, leaving space for what follows: cast, displays, tray
+                        // gives way to the right-hand row, leaving space for the tray that follows
                         readonly property real room: Math.max(60, Math.min(220, status.x - songItem.x - 40
-                            - 36 - 36 - rightRow.implicitWidth))
+                            - rightRow.implicitWidth))
                         id: songText
                         Text {
                             width: Math.min(implicitWidth, songText.room); elide: Text.ElideRight
@@ -326,7 +326,7 @@ Variants {
             BarItem {
                 id: displayItem
                 name: "display"
-                x: castItem.x + castItem.width
+                x: bellItem.x - width
                 height: parent.height
                 tucked: !(mid.show || DisplayState.panelOpen)
                 lit: DisplayState.panelOpen
@@ -339,7 +339,7 @@ Variants {
 
             Item {
                 id: rightSlide
-                x: displayItem.x + displayItem.width
+                x: songItem.x + songItem.width
                 height: parent.height
                 width: mid.show ? Math.max(0, Math.min(rightRow.implicitWidth, status.x - x)) : 0
                 clip: true
