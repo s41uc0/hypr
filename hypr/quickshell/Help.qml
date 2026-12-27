@@ -33,7 +33,7 @@ Scope {
                 for (const b of JSON.parse(text)) {
                     const d = b.description || ""
                     if (d.startsWith(".")) continue
-                    const key = b.key.replace("mouse:272", "left mouse").replace("mouse:273", "right mouse")
+                    const key = b.key.replace("mouse:272", "left mouse").replace("mouse:273", "right mouse").replace("bracketleft", "[").replace("bracketright", "]")
                     out.push({
                         keys: (b.submap ? "[" + b.submap + "] " : "") + root.mods(b.modmask) + key,
                         desc: d === "" ? "(no description)" : d
@@ -46,7 +46,7 @@ Scope {
 
     PanelWindow {
         visible: root.open
-        implicitWidth: 760
+        implicitWidth: 880
         implicitHeight: 560
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
@@ -104,7 +104,7 @@ Scope {
                         width: ListView.view.width
                         spacing: 16
                         Text {
-                            Layout.preferredWidth: 300
+                            Layout.preferredWidth: 260
                             text: modelData.keys
                             color: Theme.accent
                             font.family: Theme.font

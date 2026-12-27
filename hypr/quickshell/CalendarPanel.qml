@@ -56,7 +56,7 @@ Scope {
                     Layout.fillWidth: true
                     text: Qt.formatDate(win.first, "MMMM yyyy")
                     tone: Theme.bright
-                    color: activeFocus ? Theme.bgAlt : "transparent"
+                    color: activeFocus && BarAnchor.keyboard ? Theme.bgAlt : "transparent"
                     onClicked: win.offset = 0
                 }
                 PanelButton { text: "›"; tone: Theme.accent; fontSize: 18; onClicked: win.offset++ }

@@ -14,7 +14,7 @@ Rectangle {
     implicitHeight: 24
     opacity: enabled ? 1 : 0.35
     color: lit && enabled ? Theme.accent : (m.containsMouse ? Theme.line : Theme.bgAlt)
-    border.color: activeFocus ? Theme.bright : "transparent"
+    border.color: activeFocus && BarAnchor.keyboard ? Theme.bright : "transparent"
     border.width: 1
     activeFocusOnTab: true
     Keys.onPressed: e => {

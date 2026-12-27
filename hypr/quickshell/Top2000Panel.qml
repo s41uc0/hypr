@@ -53,7 +53,7 @@ Scope {
                     readonly property int fall: 3500 + (index * 331 % 3500)
                     y: start * card.height
                     ParallelAnimation {
-                        running: Top2000State.open
+                        running: Top2000State.open && card.height > 0 && card.width > 0
                         loops: Animation.Infinite
                         SequentialAnimation {
                             NumberAnimation { target: flake; property: "y"; to: card.height; duration: Math.max(1, flake.fall * (1 - flake.start)) }
@@ -160,7 +160,7 @@ Scope {
                             font.family: Theme.barFont; font.weight: Font.Bold; font.pixelSize: Theme.fontSize
                         }
                         // focus ring, outside the white edge
-                        Rectangle { anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.color: Theme.yellow; border.width: 2; visible: playButton.activeFocus }
+                        Rectangle { anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.color: Theme.yellow; border.width: 2; visible: playButton.activeFocus && BarAnchor.keyboard }
                     }
                     // video toggle: a camera icon; on, the visual radio plays in its own window
                     PanelButton {
@@ -191,7 +191,7 @@ Scope {
                                 }
                             }
                         }
-                        Rectangle { anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.color: Theme.yellow; border.width: 2; visible: videoButton.activeFocus }
+                        Rectangle { anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.color: Theme.yellow; border.width: 2; visible: videoButton.activeFocus && BarAnchor.keyboard }
                     }
                 }
             }

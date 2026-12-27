@@ -316,10 +316,10 @@ Scope {
                                 visible: !card.off
                                 Layout.fillWidth: true
                                 spacing: 4
-                                PanelLabel { visible: DisplayState.multi; text: "place"; color: Theme.dim; Layout.preferredWidth: 44 }
+                                PanelLabel { text: DisplayState.multi ? "place" : "turn"; color: Theme.dim; Layout.preferredWidth: 44 }
                                 PanelButton { visible: DisplayState.multi; text: "◀"; enabled: card.index > 0; onClicked: DisplayState.move(card.modelData.name, -1) }
                                 PanelButton { visible: DisplayState.multi; text: "▶"; enabled: card.index < DisplayState.monitors.length - 1; onClicked: DisplayState.move(card.modelData.name, 1) }
-                                Item { Layout.fillWidth: true }
+                                Item { visible: DisplayState.multi; Layout.fillWidth: true }
                                 PanelButton {
                                     text: "rotate" + (card.modelData.transform ? " " + card.modelData.transform * 90 + "°" : "")
                                     lit: card.modelData.transform !== 0
@@ -332,6 +332,7 @@ Scope {
                                     onClicked: DisplayState.toggleMirror(card.modelData.name)
                                 }
                                 PanelButton { visible: DisplayState.enabledCount > 1; text: "only"; onClicked: DisplayState.only(card.modelData.name) }
+                                Item { visible: !DisplayState.multi; Layout.fillWidth: true }
                             }
                         }
                     }

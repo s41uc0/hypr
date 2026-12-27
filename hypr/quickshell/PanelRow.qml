@@ -16,9 +16,9 @@ Rectangle {
     signal secondary()
     Layout.fillWidth: true
     implicitHeight: heading ? 22 : 28
-    readonly property bool hot: !heading && (hover.hovered || activeFocus)
+    readonly property bool hot: !heading && (hover.hovered || (activeFocus && BarAnchor.keyboard))
     color: hot ? Theme.bgAlt : "transparent"
-    border.color: activeFocus ? Theme.accent : "transparent"
+    border.color: activeFocus && BarAnchor.keyboard ? Theme.accent : "transparent"
     border.width: 1
     activeFocusOnTab: !heading
     Keys.onPressed: e => {

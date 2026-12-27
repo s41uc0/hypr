@@ -288,7 +288,7 @@ Scope {
                     color: "transparent"
                     border.color: Theme.accent
                     border.width: 1
-                    visible: history.activeFocus
+                    visible: history.activeFocus && BarAnchor.keyboard
                 }
                 delegate: RowLayout {
                     required property var modelData

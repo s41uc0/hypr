@@ -34,7 +34,7 @@ PanelWindow {
         onCleared: win.dismissed()
     }
 
-    onVisibleChanged: if (visible) { keys.forceActiveFocus(); Qt.callLater(win.begin) }
+    onVisibleChanged: if (visible) { BarAnchor.keyboard = false; keys.forceActiveFocus(); Qt.callLater(win.begin) }
 
     // focus the first control, then let the panel move it elsewhere (`onOpened`)
     function begin() { focusFirst(); opened() }
@@ -71,6 +71,10 @@ PanelWindow {
             readonly property Item focused: Window.activeFocusItem
             onFocusedChanged: if (focused && focused !== keys) win.reveal(focused)
             Keys.onEscapePressed: win.dismissed()
+            // seen before the focused control gets the key, whatever it does with it
+            Keys.onShortcutOverride: e => {
+                if (![Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R].includes(e.key)) BarAnchor.keyboard = true
+            }
             // keys the focused control did not use itself end up here
             Keys.onPressed: e => {
                 const down = e.key === Qt.Key_Down || e.key === Qt.Key_Right

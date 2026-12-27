@@ -14,7 +14,8 @@ Scope {
     readonly property var all: adapter ? adapter.devices.values : []
     readonly property var paired: all.filter(d => d.paired || d.bonded)
                                      .sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name))
-    readonly property var found: all.filter(d => !d.paired && !d.bonded && d.name !== "")
+    readonly property var found: all.filter(d => !d.paired && !d.bonded && d.name !== ""
+                                             && d.name.replace(/-/g, ":").toUpperCase() !== d.address.toUpperCase())   // nameless ones
                                     .sort((a, b) => a.name.localeCompare(b.name))
 
     function scan(on) { if (adapter && adapter.enabled) adapter.discovering = on }

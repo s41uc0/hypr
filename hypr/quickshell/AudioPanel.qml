@@ -42,8 +42,8 @@ Scope {
             implicitWidth: size
             implicitHeight: size
             color: outline ? "transparent" : tone
-            border.color: activeFocus ? Theme.bright : tone
-            border.width: outline || activeFocus ? 1 : 0
+            border.color: activeFocus && BarAnchor.keyboard ? Theme.bright : tone
+            border.width: outline || (activeFocus && BarAnchor.keyboard) ? 1 : 0
             activeFocusOnTab: clickable
             property bool clickable: false
             Keys.onPressed: e => {
@@ -101,7 +101,7 @@ Scope {
                 width: parent.width
                 height: 6
                 color: Theme.bgAlt
-                border.color: sl.activeFocus ? Theme.bright : "transparent"
+                border.color: sl.activeFocus && BarAnchor.keyboard ? Theme.bright : "transparent"
                 border.width: 1
                 Rectangle { width: parent.width * sl.pos(sl.value); height: parent.height; color: sl.muted ? Theme.dim : Theme.accent }
                 Rectangle { x: parent.width * sl.pos(1) - 1; width: 1; height: parent.height; color: Theme.dim }
@@ -148,8 +148,8 @@ Scope {
                 visible: !pf.editing
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 text: AudioState.percent(pf.value)
-                color: pf.activeFocus ? Theme.bright : Theme.text
-                font.underline: pf.activeFocus
+                color: pf.activeFocus && BarAnchor.keyboard ? Theme.bright : Theme.text
+                font.underline: pf.activeFocus && BarAnchor.keyboard
             }
             MouseArea { anchors.fill: parent; enabled: !pf.editing; onClicked: pf.begin() }
             Rectangle {
