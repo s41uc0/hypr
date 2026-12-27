@@ -5,7 +5,6 @@ singleton SpectrumState SpectrumState.qml
 BarBackground BarBackground.qml
 BarBackdrop BarBackdrop.qml
 BarItem BarItem.qml
-BarMedia BarMedia.qml
 singleton BatteryState BatteryState.qml
 BatteryPanel BatteryPanel.qml
 PowerModes PowerModes.qml

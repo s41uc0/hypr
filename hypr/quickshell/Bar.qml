@@ -162,7 +162,6 @@ Variants {
                 x: clockItem.x + clockItem.width
                 height: parent.height
                 tucked: !(mid.show || CastState.casting || CastState.panelOpen)
-                lit: CastState.panelOpen
                 onClicked: CastState.toggle()
                 // orange while connecting, green with a line under it while live
                 Item {
@@ -184,14 +183,14 @@ Variants {
                 }
             }
 
-            // the song recogniser, next to the clock. One shape that changes: the note, a ring going round while it
+            // what is playing, next to the clock (the recognised song, else a playing program). One shape that changes: the note, a ring going round while it
             // searches (with "searching" lit from left to right), then the album cover. Ease only, no bounce.
             Item {
                 id: songItem
                 readonly property bool scanning: SongState.scanning
-                readonly property bool art: !scanning && SongState.title !== "" && songCover.status === Image.Ready
+                readonly property bool art: !scanning && SongState.shownTitle !== "" && songCover.status === Image.Ready
                 // only there while there is a song or a search; else it comes out with the slide-outs (hover, SUPER)
-                readonly property bool shown: mid.show || scanning || SongState.title !== "" || SongState.open
+                readonly property bool shown: mid.show || scanning || SongState.shownTitle !== "" || SongState.open
                 x: castItem.x + castItem.width
                 width: shown ? songRow.width + 8 : 0
                 opacity: shown ? 1 : 0
@@ -272,7 +271,7 @@ Variants {
                                 id: songCover
                                 anchors.fill: parent
                                 sourceSize: Qt.size(44, 44)
-                                source: SongState.cover
+                                source: SongState.shownCover
                                 fillMode: Image.PreserveAspectCrop
                             }
                         }
@@ -301,18 +300,23 @@ Variants {
                         }
                     }
                     Column {
-                        visible: !songItem.scanning && SongState.title !== ""
+                        visible: !songItem.scanning && SongState.shownTitle !== ""
                         anchors.verticalCenter: parent.verticalCenter
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 450 } }
+                        // gives way to the right-hand row
+                        readonly property real room: Math.max(60, Math.min(220, status.x - songItem.x - 40))
+                        id: songText
                         Text {
-                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
-                            text: SongState.title
+                            width: Math.min(implicitWidth, songText.room); elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: SongState.shownTitle
                             color: Theme.bright; font.family: Theme.barFont; font.pixelSize: 11; font.bold: true
                         }
                         Text {
-                            width: Math.min(implicitWidth, 220); elide: Text.ElideRight
-                            text: SongState.artist
+                            width: Math.min(implicitWidth, songText.room); elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: SongState.shownArtist
                             color: Theme.text; font.family: Theme.barFont; font.pixelSize: 9
                         }
                     }
@@ -435,12 +439,6 @@ Variants {
                 Behavior on x { enabled: line.placed; NumberAnimation { duration: Theme.moveMs; easing.type: Easing.OutCubic } }
                 Timer { interval: 500; running: true; onTriggered: line.placed = true }
             }
-        }
-
-        // music, left of the right-hand row (not in it: its width follows the room that is left)
-        BarMedia {
-            anchors { right: status.left; top: parent.top; bottom: parent.bottom }
-            room: status.x - (rightSlide.x + rightSlide.width) - Theme.l
         }
 
         // right, left to right: Top 2000, progress, volume, displays, Bluetooth, Wi-Fi, battery;
