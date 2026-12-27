@@ -284,7 +284,8 @@ Item {
                 }
             }
         }
-        stderr: SplitParser { onRead: data => { if (data.trim() !== "") root.status = data } }
+        // cast.py also logs there ("player:" from the TV's page, "note:"): only the rest is something to show
+        stderr: SplitParser { onRead: data => { if (data.trim() !== "" && !/^(player|note):/.test(data)) root.status = data } }
         onRunningChanged: if (running) root.sendNp(); else root.ended()
     }
     Timer { interval: 600000; running: root.panelOpen; repeat: true; onTriggered: root.scan() }

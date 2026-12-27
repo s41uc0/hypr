@@ -16,6 +16,7 @@ Rectangle {
     property bool lit: false            // connected, chosen
     property bool heading: false
     property int indent: 16
+    property int endPad: Theme.l    // room right of what is at the end
     property string action: ""
     property bool confirm: false
     property bool armed: false
@@ -77,7 +78,7 @@ Rectangle {
     }
     Row {
         id: end
-        anchors { right: parent.right; rightMargin: Theme.l; verticalCenter: parent.verticalCenter }
+        anchors { right: parent.right; rightMargin: row.endPad; verticalCenter: parent.verticalCenter }
         spacing: Theme.m
         Text {
             visible: row.detail !== ""

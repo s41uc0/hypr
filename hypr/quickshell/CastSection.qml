@@ -82,7 +82,7 @@ ColumnLayout {
         visible: !section.card
         Layout.fillWidth: true
         fill: true
-        model: [{ id: "screen", text: "Screen" }, { id: "monitor", text: "New screen" }, { id: "window", text: "Window" }, { id: "audio", text: "Audio" }]
+        model: [{ id: "screen", text: "Screen" }, { id: "monitor", text: "Virtual" }, { id: "window", text: "Window" }, { id: "audio", text: "Audio" }]
         current: CastState.mode
         onPicked: id => CastState.setMode(id)
     }
@@ -113,10 +113,12 @@ ColumnLayout {
         ListRow {
             Layout.fillWidth: true
             indent: Theme.s
+            endPad: 0   // the refresh button in the column of the dropdown's arrow
+            implicitHeight: Theme.control
             heading: true
             text: "Devices"
             detail: CastState.scanning ? "searching…" : CastState.devices.length === 0 ? "none found" : ""
-            IconBtn { icon: Icons.rotate; lit: CastState.scanning; implicitHeight: 24; onClicked: CastState.scan() }
+            IconBtn { icon: Icons.rotate; lit: CastState.scanning; implicitWidth: 32; onClicked: CastState.scan() }
         }
         // by index, so a rescan keeps the rows and the focus
         Repeater {
@@ -130,6 +132,7 @@ ColumnLayout {
                 readonly property bool audioOnly: CastState.mode !== "audio" && !dev.video
                 Layout.fillWidth: true
                 indent: Theme.s
+                endPad: Theme.s
                 enabled: active || !audioOnly
                 icon: dev.video ? Icons.tv : Icons.speaker
                 iconColor: active ? section.stateColor : Theme.dim
