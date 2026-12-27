@@ -455,6 +455,7 @@ Variants {
                 name: "top2000"
                 visible: Top2000State.season || Top2000State.playing   // still there to stop it after midnight
                 Layout.fillHeight: true
+                inRow: true
                 padding: Theme.xs
                 onClicked: {
                     Top2000State.anchorX = mapToItem(null, width / 2, 0).x
@@ -485,6 +486,7 @@ Variants {
                 name: "progress"
                 visible: ProgressState.tasks.length > 0
                 Layout.fillHeight: true
+                inRow: true
                 lit: ProgressState.panelOpen
                 onClicked: ProgressState.panelOpen = !ProgressState.panelOpen
                 readonly property color tone: ProgressState.flash === "done" ? Theme.live : ProgressState.flash !== "" ? Theme.bad
@@ -511,6 +513,7 @@ Variants {
                 id: volItem
                 name: "audio"
                 Layout.fillHeight: true
+                inRow: true
                 lit: AudioState.panelOpen
                 readonly property var audio: bar.sink ? bar.sink.audio : null
                 readonly property bool muted: !audio || audio.muted
@@ -545,6 +548,7 @@ Variants {
             BarItem {
                 name: "display"
                 Layout.fillHeight: true
+                inRow: true
                 tucked: !(DisplayState.multi || DisplayState.panelOpen)
                 lit: DisplayState.panelOpen
                 onClicked: {
@@ -564,6 +568,7 @@ Variants {
                 readonly property bool busy: on && adapter.devices.values.some(d => d.state === BluetoothDeviceState.Connecting)
                 visible: adapter !== null
                 Layout.fillHeight: true
+                inRow: true
                 lit: BluetoothState.panelOpen
                 onClicked: BluetoothState.panelOpen = !BluetoothState.panelOpen
                 Item {
@@ -578,6 +583,7 @@ Variants {
             BarItem {
                 name: "net"
                 Layout.fillHeight: true
+                inRow: true
                 minWidth: 40
                 padding: Theme.xs
                 lit: Net.panelOpen
@@ -621,6 +627,7 @@ Variants {
                 readonly property color tone: !charging && level < 0.15 ? Theme.bad : Theme.bright
                 visible: bat !== null && bat.isPresent
                 Layout.fillHeight: true
+                inRow: true
                 minWidth: 40
                 lit: BatteryState.panelOpen
                 onClicked: BatteryState.panelOpen = !BatteryState.panelOpen

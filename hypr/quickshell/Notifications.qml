@@ -44,7 +44,7 @@ Scope {
                     onClosed: Notifs.hidePopup(modelData)
                     Timer {
                         running: pc.visible && pc.notif.urgency !== 2
-                        interval: pc.notif.expireTimeout > 0 ? pc.notif.expireTimeout * 1000 : 6000
+                        interval: pc.notif.expireTimeout > 0 ? pc.notif.expireTimeout : 6000     // in ms, whatever the docs say
                         onTriggered: Notifs.hidePopup(pc.notif)
                     }
                 }

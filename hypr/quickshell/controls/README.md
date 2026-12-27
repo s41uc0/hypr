@@ -87,5 +87,4 @@ armed: anchor it on the right.
 **FocusRing**: put in a custom focusable item. A custom text editor sets
 `property Item editorField: <its frame>` on the TextInput, so a press elsewhere takes the focus away.
 
-`PanelButton`, `PanelRow` and `PanelLabel` still work; ported panels use these controls instead
-(`PanelLabel` stays fine for plain text).
+`PanelLabel` is fine for plain text. `PanelButton` is left only for Top2000Panel, which colours it itself.

@@ -9,12 +9,13 @@ Item {
     signal toggled()
     readonly property bool hovered: mouse.containsMouse
 
-    implicitWidth: (label.visible ? label.implicitWidth + Theme.m : 0) + 40 + 4
+    implicitWidth: (label.visible ? Math.ceil(metrics.advanceWidth) + Theme.m : 0) + 40 + 4
     implicitHeight: Theme.control
     opacity: enabled ? 1 : 0.45
     activeFocusOnTab: true
     Keys.onPressed: e => { if (Nav.activate(e)) { if (!e.isAutoRepeat) sw.toggled(); e.accepted = true } }
 
+    TextMetrics { id: metrics; font: label.font; text: sw.text }
     Text {
         id: label
         visible: sw.text !== ""
@@ -38,7 +39,7 @@ Item {
             y: 2
             width: 16
             height: 16
-            color: sw.checked ? Theme.bright : mouse.containsMouse ? "#cdd5e2" : "#8a95a9"
+            color: sw.checked ? Theme.bright : mouse.containsMouse ? Theme.knobOffHover : Theme.knobOff
             Behavior on x { NumberAnimation { duration: Theme.openMs; easing.type: Easing.OutCubic } }
         }
     }

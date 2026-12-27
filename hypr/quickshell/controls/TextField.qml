@@ -1,3 +1,4 @@
+import Quickshell
 import QtQuick
 import ".."
 
@@ -61,7 +62,7 @@ FocusScope {
             left: pre.visible ? pre.right : parent.left; leftMargin: pre.visible ? Theme.s : 9
             right: parent.right; rightMargin: 9; verticalCenter: parent.verticalCenter
         }
-        color: root.valid ? Theme.bright : "#ffb3b8"
+        color: root.valid ? Theme.bright : Theme.badText
         selectionColor: Theme.accent
         selectedTextColor: Theme.accentInk
         font.family: Theme.font
@@ -69,7 +70,7 @@ FocusScope {
         selectByMouse: true
         clip: true
         echoMode: root.password ? TextInput.Password : TextInput.Normal
-        onActiveFocusChanged: if (activeFocus) root.before = text; else if (!root.password) root.commit()
+        onActiveFocusChanged: if (activeFocus) { const w = root.QsWindow.window; if (w && w.pin) w.pin(); root.before = text } else if (!root.password) root.commit()
         Keys.onPressed: e => {
             if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
                 if (root.valid) { root.commit(); root.accepted(text) }

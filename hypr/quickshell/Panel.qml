@@ -32,12 +32,25 @@ PanelWindow {
     function pin() { if (!open) pinRequested() }
 
     visible: shown
+    // on the focused screen: chosen while it is hidden and kept while it is up, so its place and size
+    // are worked out for the screen it is really on (a panel may name its own screen instead)
+    property var picked: Quickshell.screens[0] || null
+    screen: picked
+    Binding {
+        target: win; property: "picked"; when: !win.shown; restoreMode: Binding.RestoreNone
+        value: Quickshell.screens.find(s => Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name) || Quickshell.screens[0] || null
+    }
     anchors { top: true; left: !centered && BarAnchor.has(anchorName); right: !centered && !BarAnchor.has(anchorName) }
     property real slotLeft: 0
     function place() { slotLeft = BarAnchor.left(anchorName, implicitWidth, win.screen ? win.screen.width : 1280) }
     margins { top: Theme.barHeight + 4; right: 6; left: win.slotLeft }
     onImplicitWidthChanged: place()
     onScreenChanged: place()
+    // a new scale or mode changes how wide the screen is: move back under the bar item (and on the
+    // screen) once the bar has been laid out again
+    readonly property int screenWidth: screen ? screen.width : 0
+    onScreenWidthChanged: replace.restart()
+    Timer { id: replace; interval: 400; onTriggered: win.place() }
     Component.onCompleted: { place(); if (open) { BarAnchor.pinnedPanel = win; Qt.callLater(win.takeKeyboard) } }
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore

@@ -6,6 +6,7 @@ import ".."
 Item {
     id: slot
     property string name: ""
+    property bool inRow: false    // in a layout, which places only what is visible
     anchors.fill: parent
     Component.onCompleted: if (name !== "") BarAnchor.register(name, slot)
     Component.onDestruction: { BarAnchor.hover(name, false); BarAnchor.unregister(name, slot) }

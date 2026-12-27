@@ -1,3 +1,4 @@
+import Quickshell
 import QtQuick
 import ".."
 
@@ -23,6 +24,8 @@ Item {
 
     function valid(t) { return /^-?\d+$/.test(t.trim()) && Number(t) >= from && Number(t) <= to }
     function begin(typed) {
+        const w = root.QsWindow.window
+        if (w && w.pin) w.pin()
         if (!priv.editing) {
             priv.before = Math.round(value)
             priv.editing = true
@@ -83,7 +86,7 @@ Item {
             width: metrics.advanceWidth + 2
             enabled: priv.editing
             horizontalAlignment: TextInput.AlignRight
-            color: root.bad ? "#ffb3b8" : root.zeroDim && !priv.editing && root.value === 0 ? Theme.dim : Theme.bright
+            color: root.bad ? Theme.badText : root.zeroDim && !priv.editing && root.value === 0 ? Theme.dim : Theme.bright
             selectionColor: Theme.accent
             selectedTextColor: Theme.accentInk
             font.family: Theme.font

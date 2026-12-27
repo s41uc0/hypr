@@ -108,6 +108,7 @@ Scope {
 
                 IconBtn {
                     id: handle
+                    Keys.onDeletePressed: e => { if (!e.isAutoRepeat) row.remove() }
                     icon: Icons.grip
                     filled: true
                     iconSize: 14
@@ -195,6 +196,7 @@ Scope {
                     tone: row.muted ? Theme.bad : Theme.text
                     hoverTone: row.muted ? Theme.bad : Theme.bright
                     onClicked: row.mute()
+                    Keys.onDeletePressed: e => { if (!e.isAutoRepeat) row.remove() }
                 }
                 VolumeSlider {
                     id: slider
@@ -223,9 +225,9 @@ Scope {
                     Row {
                         spacing: 2
                         visible: row.player !== null
-                        IconBtn { id: prevBtn; icon: Icons.prev; filled: true; iconSize: 13; enabled: row.player !== null && row.player.canGoPrevious; onClicked: row.player.previous() }
-                        IconBtn { id: playBtn; icon: row.player !== null && row.player.isPlaying ? Icons.pause : Icons.play; filled: true; iconSize: 14; tone: Theme.bright; enabled: row.player !== null && row.player.canTogglePlaying; onClicked: row.player.togglePlaying() }
-                        IconBtn { id: nextBtn; icon: Icons.next; filled: true; iconSize: 13; enabled: row.player !== null && row.player.canGoNext; onClicked: row.player.next() }
+                        IconBtn { id: prevBtn; Keys.onDeletePressed: e => { if (!e.isAutoRepeat) row.remove() }; icon: Icons.prev; filled: true; iconSize: 13; enabled: row.player !== null && row.player.canGoPrevious; onClicked: row.player.previous() }
+                        IconBtn { id: playBtn; Keys.onDeletePressed: e => { if (!e.isAutoRepeat) row.remove() }; icon: row.player !== null && row.player.isPlaying ? Icons.pause : Icons.play; filled: true; iconSize: 14; tone: Theme.bright; enabled: row.player !== null && row.player.canTogglePlaying; onClicked: row.player.togglePlaying() }
+                        IconBtn { id: nextBtn; Keys.onDeletePressed: e => { if (!e.isAutoRepeat) row.remove() }; icon: Icons.next; filled: true; iconSize: 13; enabled: row.player !== null && row.player.canGoNext; onClicked: row.player.next() }
                     }
                 }
 

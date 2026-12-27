@@ -22,6 +22,11 @@ QtObject {
     readonly property color text: "#e5e9f0"
     readonly property color dim: "#b6c1d2"
     readonly property color bright: "#ffffff"
+    readonly property color badText: "#ffb3b8"      // an invalid value in a field
+    readonly property color focusRing: "#eceff4"
+    readonly property color knob: "#d8dee9"         // a slider's handle
+    readonly property color knobOff: "#8a95a9"      // a switch that is off, and under the pointer
+    readonly property color knobOffHover: "#cdd5e2"
     // meaning; every colour comes with a second cue (a thicker line, an icon, a position)
     readonly property color accent: "#81a1c1"       // normal, selected
     readonly property color accentHover: "#93b2d1"

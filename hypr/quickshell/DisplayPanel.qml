@@ -108,11 +108,6 @@ Scope {
         onOpened: if (DisplayState.unkept) keepButton.forceActiveFocus(); else if (presets.visible) presets.focusCurrent()
         padding: Theme.m
         implicitWidth: 410
-        // a new scale or mode changes how wide the screen is: move back under the bar item (and on the screen),
-        // once the bar has been laid out again, so that "Keep it" stays in reach
-        readonly property int screenWidth: screen ? screen.width : 0
-        onScreenWidthChanged: replace.restart()
-        property Timer replace: Timer { interval: 400; onTriggered: win.place() }
         implicitHeight: Math.min((screen ? screen.height : 800) - Theme.barHeight - 16, col.implicitHeight + 2 * padding)
 
         // a new trial puts the keyboard on "Keep it"; further changes leave it where it is

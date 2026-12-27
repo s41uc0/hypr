@@ -20,6 +20,11 @@ class _Anything:
 
 
 class Cast:
+    status = None    # no volume of its own
+
+    def register_status_listener(self, listener):
+        pass
+
     def __init__(self):
         self.socket_client = _Anything()
         self.socket_client.receiver_controller = _Anything()

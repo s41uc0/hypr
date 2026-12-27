@@ -39,7 +39,7 @@ Item {
         + (i.detail ? i.detail.length : 0)) * ten.implicitWidth / 10) + (i.icon ? 26 : 0) + 3 * Theme.m + Theme.s + 14 + 2), 0)
 
     function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;") }
-    function hit(s) { return s === "" ? "" : "<b><u><font color=\"#ffffff\">" + esc(s) + "</font></u></b>" }
+    function hit(s) { return s === "" ? "" : "<b><u><font color=\"" + Theme.bright + "\">" + esc(s) + "</font></u></b>" }
     // the text with the matched letters marked, or null when it does not match
     function mark(text, q) {
         if (q === "") return esc(text)

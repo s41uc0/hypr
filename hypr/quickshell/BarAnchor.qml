@@ -25,11 +25,12 @@ QtObject {
     function unregister(name, item) { const o = Object.assign({}, slots); o[name] = (o[name] || []).filter(i => i !== item); slots = o }
     function hover(name, on) { if (on) hovered = name; else if (hovered === name) hovered = "" }
 
-    function has(name) { return xs[name] !== undefined || (slots[name] || []).length > 0 }
+    function has(name) { return centre(name) !== undefined }
     // the centre of the item: its slot on the focused screen (where panels appear), else the last click
     function centre(name) {
         const mon = Hyprland.focusedMonitor
         for (const i of (slots[name] || [])) {
+            if (i.inRow && !i.visible) continue    // a row does not place what it does not show
             const w = i.QsWindow.window
             if (w && w.screen && (!mon || w.screen.name === mon.name)) return i.mapToItem(null, i.width / 2, 0).x
         }

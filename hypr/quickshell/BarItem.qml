@@ -6,6 +6,7 @@ import "controls"
 Item {
     id: item
     property string name: ""
+    property bool inRow: false    // in the right-hand row
     property bool lit: false
     property bool tucked: false
     property int padding: Theme.m
@@ -42,5 +43,5 @@ Item {
         onClicked: m => item.clicked(m)
         onWheel: w => item.wheel(w)
     }
-    BarSlot { name: item.name; enabled: item.name !== "" }
+    BarSlot { name: item.name; inRow: item.inRow; enabled: item.name !== "" }
 }

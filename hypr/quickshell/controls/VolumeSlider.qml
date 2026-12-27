@@ -100,7 +100,7 @@ Item {
             y: 4
             width: 8
             height: 20
-            color: mouse.containsMouse ? Theme.bright : "#d8dee9"
+            color: mouse.containsMouse ? Theme.bright : Theme.knob
             scale: mouse.containsMouse ? 1.1 : 1
             Behavior on scale { NumberAnimation { duration: Theme.hoverMs } }
         }
