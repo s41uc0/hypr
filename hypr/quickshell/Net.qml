@@ -81,8 +81,9 @@ Scope {
     function countryName(code) { const c = mullvadCountries.find(c => c.code === code); return c ? c.name : code }
     function copy(text) { Quickshell.execDetached(["wl-copy", text]) }
 
-    // `up` waits for a login forever when one is needed: give up after a while
-    function setTailscale(on) { tailscaleWant = on ? "up" : "down"; tailscaleAct.go(on ? ["tailscale", "up", "--timeout=30s"] : ["tailscale", "down"]) }
+    // `up` waits for a login forever when one is needed: give up after a while. No flags: with one, `up` refuses unless
+    // every setting that is not the default is named too
+    function setTailscale(on) { tailscaleWant = on ? "up" : "down"; tailscaleAct.go(on ? ["timeout", "30", "tailscale", "up"] : ["tailscale", "down"]) }
     function setExitNode(ip) { tailscaleWant = "exit"; tailscaleAct.go(["tailscale", "set", "--exit-node=" + ip]) }
 
     // one command at a time for each of the three; the last one asked for meanwhile runs next

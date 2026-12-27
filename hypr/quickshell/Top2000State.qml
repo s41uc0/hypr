@@ -30,10 +30,15 @@ Item {
     function lastfm(args) { Quickshell.execDetached(["sh", Quickshell.shellPath("lastfm.sh")].concat(args)) }
     function songKey() { return artist + "\u0000" + title }
     onTitleChanged: { songStart = Math.floor(Date.now() / 1000); if (playing) nowPlaying() }
-    // the stream is only listened to while it plays; stopped, there is no song to show
+    // the stream is listened to in season (and while it plays), so the number is current also when the player is off
+    onActiveChanged: {
+        if (active) song.listen()
+        else { again.stop(); song.stop(); misses = 0; artist = title = number = "" }
+    }
+    Component.onCompleted: if (active) song.listen()
     onPlayingChanged: {
-        if (playing) { song.listen(); nowPlaying() }
-        else { again.stop(); song.stop(); misses = 0; artist = title = number = ""; listenStart = 0; listenKey = "" }
+        if (playing) nowPlaying()
+        else { listenStart = 0; listenKey = "" }
     }
     function nowPlaying() { if (artist !== "" && title !== "") lastfm(["now", artist, title]) }
     Timer {
@@ -62,7 +67,7 @@ Item {
         id: song
         source: "https://icecast.omroep.nl/radio2-bb-mp3"
         onDone: r => {
-            if (!root.playing) return
+            if (!root.active) return
             if (r.found) {
                 root.misses = 0
                 root.artist = r.artist; root.title = r.title; root.number = r.number
@@ -71,7 +76,7 @@ Item {
                 if (++root.misses >= 6) root.artist = root.title = root.number = ""
                 again.interval = 30000
             }
-            if (root.playing) again.restart()
+            if (root.active) again.restart()
         }
     }
     Timer { id: again; onTriggered: song.listen() }
