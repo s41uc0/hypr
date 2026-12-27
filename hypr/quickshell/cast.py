@@ -1001,7 +1001,7 @@ if __name__ == "__main__":
     elif sys.argv[1] == "pair":
         pair(sys.argv[2])
     elif sys.argv[1] == "start":
-        # leave with the shell that started us (a restarted Quickshell would otherwise leave a cast running that holds the port)
+        # leave with the keeper (keep.py) that started us: a cast nobody can stop would hold the port
         try:
             import ctypes; ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM)
         except Exception: pass

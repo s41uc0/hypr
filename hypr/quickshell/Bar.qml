@@ -63,17 +63,13 @@ Variants {
 
         property var sink: Pipewire.defaultAudioSink
         readonly property int focusedId: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
-        readonly property int highestWs: {
-            let m = 0
-            for (const w of Hyprland.workspaces.values) if (w.id > m) m = w.id
-            return m
-        }
         // with several screens each bar has its own workspaces: the ones on this screen, and the one it shows
         readonly property var mon: Hyprland.monitorFor(modelData)
         readonly property int shownId: DisplayState.multi && mon && mon.activeWorkspace ? mon.activeWorkspace.id : focusedId
         readonly property var wsIds: {
-            if (!DisplayState.multi || !mon) return Array.from({ length: Math.max(5, highestWs) }, (_, i) => i + 1)
-            const ids = Hyprland.workspaces.values.filter(w => w.id > 0 && w.monitor && w.monitor.name === mon.name).map(w => w.id)
+            // only the ones in use (with windows) and the one shown
+            const ids = Hyprland.workspaces.values.filter(w => w.id > 0 && firstApp[w.id]
+                && (!DisplayState.multi || !mon || (w.monitor && w.monitor.name === mon.name))).map(w => w.id)
             if (shownId > 0 && !ids.includes(shownId)) ids.push(shownId)
             return ids.sort((a, b) => a - b)
         }
@@ -380,7 +376,7 @@ Variants {
             }
         }
 
-        // left: workspaces (at least 5, more when you use them); the line slides to the one shown
+        // left: the workspaces in use and the one shown; the line slides to the one shown
         Item {
             id: spaces
             x: Theme.s
@@ -615,7 +611,7 @@ Variants {
                 readonly property var bat: UPower.displayDevice
                 readonly property bool charging: bat !== null && bat.state === UPowerDeviceState.Charging
                 readonly property real level: bat ? Math.max(0, Math.min(1, bat.percentage)) : 0
-                readonly property color tone: !charging && level < 0.15 ? Theme.bad : Theme.bright
+                readonly property color tone: charging || level >= 0.3 ? Theme.bright : level < 0.15 ? Theme.bad : Theme.change
                 visible: bat !== null && bat.isPresent
                 Layout.fillHeight: true
                 inRow: true

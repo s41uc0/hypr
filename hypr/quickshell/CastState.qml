@@ -5,6 +5,7 @@ import Quickshell.Services.Pipewire
 import QtQuick
 
 // Casting (cast.sh / cast.py): devices found on the network (Chromecast, AirPlay, DLNA) and one running cast.
+// The cast itself runs apart from the shell (keep.py): after a restart the shell finds it again.
 // What is cast: audio (the system output or a mixer output), a screen, a new virtual screen, or one window.
 Item {
     id: root
@@ -127,6 +128,7 @@ Item {
                 castOid = source.startsWith("hypr_out_") ? source.slice(9) : ""
                 if (castOid !== "") AudioState.castMute(castOid, true)
                 castSource = mode + ":" + source
+                sendState()
                 caster.write(JSON.stringify({ cmd: "source", mode: spec }) + "\n")
                 sendNp()
                 return
@@ -145,7 +147,7 @@ Item {
         }
         castDev = d
         castName = d.name; castKey = d.kind + d.addr; status = ""; live = false; tvVolume = -1
-        caster.command = ["sh", Quickshell.shellPath("cast.sh"), "start", d.kind, d.name, d.addr, String(d.port), spec].concat(d.control ? [d.control] : [])
+        caster.command = keep.concat("attach", "cast", "--", "sh", Quickshell.shellPath("cast.sh"), "start", d.kind, d.name, d.addr, String(d.port), spec, d.control ? [d.control] : [])
         castOid = mode === "audio" && source.startsWith("hypr_out_") ? source.slice(9) : ""
         if (castOid !== "") AudioState.castMute(castOid, true)
         castSource = mode + ":" + source
@@ -155,8 +157,9 @@ Item {
     }
     function stop() {
         const unstarted = startSoon.running    // a screen cast that waits for its sound: there is no process to end
-        startSoon.stop(); caster.running = false; AudioState.castRedirect = false
+        startSoon.stop(); AudioState.castRedirect = false
         if (unstarted) ended()
+        else if (caster.running) caster.write("#stop\n")   // ended() when it is gone
         else if (nextDev) nextStart.restart()
     }
     function ended() {
@@ -169,6 +172,24 @@ Item {
     Timer { id: startSoon; interval: 1200; onTriggered: caster.running = true }
     property string castOid: ""        // the mixer output being cast ("" for the system output or a screen)
     property string castSource: ""     // mode:source of the running cast
+
+    // ---- the running cast is remembered by its keeper, for a shell that restarts in the middle of it
+    readonly property var keep: ["python3", Quickshell.shellPath("keep.py")]
+    function sendState() { if (castDev) caster.write("#state " + JSON.stringify({ dev: castDev, source: castSource, title: castTitle }) + "\n") }
+    function restore(s) {
+        const at = s.source.indexOf(":"), src = s.source.slice(at + 1)
+        mode = s.source.slice(0, at); source = src
+        castDev = s.dev; castName = s.dev.name; castKey = s.dev.kind + s.dev.addr; castTitle = s.title; castSource = s.source
+        castOid = mode === "audio" && src.startsWith("hypr_out_") ? src.slice(9) : ""
+        if (mode === "screen" || mode === "monitor") AudioState.castRedirect = true
+    }
+    Process {
+        running: true
+        command: root.keep.concat("alive")
+        stdout: StdioCollector {
+            onStreamFinished: if (text.split("\n").includes("cast")) { caster.command = root.keep.concat("attach", "cast"); caster.running = true }
+        }
+    }
 
     // AirPlay needs pairing once: the device shows a PIN that is typed into the panel
     property var pairing: null          // the device being paired, or null
@@ -290,7 +311,8 @@ Item {
         stdinEnabled: true
         stdout: SplitParser {
             onRead: data => {
-                if (data.startsWith("casting")) root.live = true
+                if (data.startsWith("#state ")) root.restore(JSON.parse(data.slice(7)))
+                else if (data.startsWith("casting")) root.live = true
                 else if (data.startsWith("apps ")) AudioState.castApps(JSON.parse(data.slice(5)))
                 else if (data.startsWith("error")) root.status = data
                 else if (data.startsWith("volume ")) {
@@ -302,7 +324,7 @@ Item {
         }
         // cast.py also logs there ("player:" from the TV's page, "note:"): only the rest is something to show
         stderr: SplitParser { onRead: data => { if (data.trim() !== "" && !/^(player|note):/.test(data)) root.status = data } }
-        onRunningChanged: if (running) root.sendNp(); else root.ended()
+        onRunningChanged: if (!running) root.ended(); else if (root.castSource !== "") { root.sendState(); root.sendNp() }
     }
     Timer { interval: 600000; running: root.panelOpen; repeat: true; onTriggered: root.scan() }
 }

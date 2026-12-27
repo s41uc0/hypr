@@ -84,20 +84,33 @@ Item {
     }
     onOpenChanged: if (open) fetchShow.running = true
 
-    // audio only, or the visual radio in its own window; closing the window falls back to audio
-    Process {
-        id: player
-        running: root.playing && !root.video
+    // audio only, or the visual radio in its own window; closing the window falls back to audio.
+    // Both are kept apart from the shell, so they play on through a restart of it
+    Kept {
+        name: "top2000"
+        want: root.playing && !root.video
         // measured (EBU R128): the icecast stream is -12.5 LUFS, the video stream's audio -19.3; both are brought to -16
-        command: ["mpv", "--no-video", "--really-quiet", "--title=top2000", "--af=lavfi=[volume=-3.5dB]", "https://icecast.omroep.nl/radio2-bb-mp3"]
-        onRunningChanged: if (!running && !root.video) root.playing = false
+        cmd: ["mpv", "--no-video", "--really-quiet", "--title=top2000", "--af=lavfi=[volume=-3.5dB]", "https://icecast.omroep.nl/radio2-bb-mp3"]
+        onGone: root.playing = false
     }
-    Process {
-        id: videoPlayer
-        running: root.playing && root.video
+    Kept {
+        name: "top2000-video"
+        want: root.playing && root.video
         // the stream link is signed and expires: ask for a new one at every start
-        command: ["sh", "-c", "url=$(sh \"$1\") && exec mpv --really-quiet --wayland-app-id=top2000-video --title=top2000-video --autofit=640x360 --af=lavfi=[volume=3.3dB,alimiter=limit=0.95] \"$url\"",
-                  "sh", Quickshell.shellPath("top2000-stream.sh")]
-        onRunningChanged: if (!running && root.video) root.video = false   // window closed (or no link): audio takes over
+        cmd: ["sh", "-c", "url=$(sh \"$1\") && exec mpv --really-quiet --wayland-app-id=top2000-video --title=top2000-video --autofit=640x360 --af=lavfi=[volume=3.3dB,alimiter=limit=0.95] \"$url\"",
+              "sh", Quickshell.shellPath("top2000-stream.sh")]
+        onGone: root.video = false   // window closed (or no link): audio takes over
+    }
+    // a player that was on before the shell restarted
+    Process {
+        running: true
+        command: ["python3", Quickshell.shellPath("keep.py"), "alive"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const on = text.split("\n")
+                if (on.includes("top2000-video")) root.video = true
+                if (on.includes("top2000") || on.includes("top2000-video")) root.playing = true
+            }
+        }
     }
 }

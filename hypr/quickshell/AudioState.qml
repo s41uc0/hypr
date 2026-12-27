@@ -158,14 +158,14 @@ Scope {
                     }
                     if (typeof d.tab === "string") root.tab = d.tab
                     root.cfg = c; root.rebuild(); root.listKey = ""; root.refresh()
-                    // a cast that was running when the shell went away is over: undo what it hid and muted
-                    const back = (d.castHidden || []), unmute = (d.castMuted || [])
-                    if (back.length > 0 || unmute.length > 0) root.mutate(c2 => root.castUndo(c2, back, unmute))
+                    // what a cast hid and muted: it goes on through a restart of the shell (castCheck undoes it when not)
+                    root.castHidden = d.castHidden || []; root.castMuted = d.castMuted || []
+                    root.castPrev = d.castPrev || ""
                 }
             } catch (e) {}
         }
     }
-    Timer { id: saveSoon; interval: 400; onTriggered: store.setText(JSON.stringify({ v: 2, tab: root.tab, cfg: root.cfg, castHidden: root.castHidden, castMuted: root.castMuted })) }
+    Timer { id: saveSoon; interval: 400; onTriggered: store.setText(JSON.stringify({ v: 2, tab: root.tab, cfg: root.cfg, castHidden: root.castHidden, castMuted: root.castMuted, castPrev: root.castPrev })) }
 
     // ---- what PipeWire has -------------------------------------------------------------------------------
     property var byName: ({})       // every node by node.name
@@ -333,10 +333,11 @@ Scope {
     // Casting a screen: all sound is redirected to a silent "cast" output that is recorded and sent along, so it plays
     // on the TV and no longer here. The default output is put back when the cast ends. See CastState.
     property bool castRedirect: false
-    property var castPrevSink: null
-    Process {
-        running: root.castRedirect
-        command: ["setpriv", "--pdeathsig", "TERM", "pw-loopback", "-n", "hypr-cast",
+    property string castPrev: ""        // node name of the default output before the cast
+    Kept {
+        name: "hypr-cast"
+        want: root.castRedirect
+        cmd: ["pw-loopback", "-n", "hypr-cast",
             "-i", "media.class=Audio/Sink node.name=hypr_cast node.description=\"Cast\"",
             "-o", "node.passive=true node.autoconnect=false"]
     }
@@ -345,12 +346,29 @@ Scope {
         onTriggered: {
             const n = root.byName["hypr_cast"]
             if (n && root.defaultSink !== n) {
-                if (root.castPrevSink === null && root.defaultSink) root.castPrevSink = root.defaultSink
+                if (root.castPrev === "" && root.defaultSink) root.castPrev = root.defaultSink.name
                 Pipewire.preferredDefaultAudioSink = n
             }
         }
     }
-    onCastRedirectChanged: if (!castRedirect && castPrevSink !== null) { Pipewire.preferredDefaultAudioSink = castPrevSink; castPrevSink = null }
+    function restoreSink() {
+        const n = byName[castPrev]
+        if (n) Pipewire.preferredDefaultAudioSink = n
+        castPrev = ""
+    }
+    onCastRedirectChanged: if (!castRedirect && castPrev !== "") restoreSink()
+    onCastPrevChanged: saveSoon.restart()
+    // a cast that ended while the shell was away: undo what it left behind
+    Timer {
+        id: castCheck
+        interval: 3000; running: true
+        onTriggered: {
+            if (CastState.casting) return
+            root.castMute("", false)
+            if (root.castPrev !== "") root.restoreSink()
+            Quickshell.execDetached(["python3", Quickshell.shellPath("keep.py"), "stop", "hypr-cast"])
+        }
+    }
 
     // a node only shows its properties (and volume) once it is bound, so bind all of them
     PwObjectTracker { objects: (Pipewire.ready && Pipewire.nodes.values) || [] }
