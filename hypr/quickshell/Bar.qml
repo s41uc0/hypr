@@ -181,7 +181,7 @@ Variants {
                 // only there while there is a song or a search; else it comes out with the slide-outs (hover, SUPER)
                 readonly property bool shown: mid.show || scanning || SongState.shownTitle !== "" || SongState.open
                 x: clockItem.x + clockItem.width
-                width: shown ? songRow.width + 8 : 0
+                width: shown ? songRow.width + Theme.m + 4 : 0
                 opacity: shown ? 1 : 0
                 visible: width > 0
                 Behavior on opacity { NumberAnimation { duration: 250 } }
@@ -190,7 +190,7 @@ Variants {
                 Behavior on width { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
                 Row {
                     id: songRow
-                    x: 4
+                    x: Theme.m   // as far from the clock as the cast icon is on its other side
                     spacing: 6
                     anchors.verticalCenter: parent.verticalCenter
 
