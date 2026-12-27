@@ -399,7 +399,7 @@ Scope {
             return
         }
         const set = saved[setKey]
-        if (!set || monitors.length < 2 || restoredKey === setKey) return
+        if (!set || restoredKey === setKey) return
         const byId = {}
         for (const m of monitors) byId[m.id] = m
         const entries = []
