@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import QtQuick
 import QtQuick.Layouts
@@ -27,7 +28,7 @@ Scope {
         id: rec
         onDone: r => {
             root.result = r
-            if (r.found) { root.show(r); over.restart(); root.remember("manual", r.title, r.artist, r.cover || "", r.number) }
+            if (r.found) { root.show(r); root.scrobble(r); over.restart(); root.remember("manual", r.title, r.artist, r.cover || "", r.number) }
         }
     }
 
@@ -66,6 +67,37 @@ Scope {
         id: settled
         interval: 5000
         onTriggered: if (root.own) root.remember("auto", root.own.trackTitle, root.own.trackArtist, String(root.own.trackArtUrl), "")
+    }
+
+    // ---- Last.fm (lastfm.sh; one time setup: run `quickshell/lastfm.sh auth`): recognised songs only, "now playing"
+    // at once and a scrobble when it is still the song 45s later. What Spotify and Feishin play they scrobble
+    // themselves, so that is left to them.
+    property var pending: null     // { artist, title, start (unix time the song began) }
+    property string lastKey: ""
+    property real lastTime: 0
+    function lastfm(args) { Quickshell.execDetached(["sh", Quickshell.shellPath("lastfm.sh")].concat(args)) }
+    function bare(t) { return t.toLowerCase().replace(/\(.*?\)|\[.*?\]| - .*/g, "").replace(/[^a-z0-9]/g, "") }
+    function scrobblesItself(title) {
+        return Mpris.players.values.some(p => p.isPlaying && /spotify|feishin/i.test(p.identity + " " + p.dbusName) && bare(p.trackTitle) === bare(title))
+    }
+    function scrobble(r) {
+        const key = r.artist + "\u0000" + r.title
+        // the same song heard again (a rescan) is not a second play
+        if (scrobblesItself(r.title) || (key === lastKey && Date.now() - lastTime < 600000)) return
+        if (pending && pending.title === r.title && pending.artist === r.artist && listened.running) return
+        pending = { artist: r.artist, title: r.title, start: Math.floor(Date.now() / 1000 - (r.position || 0)) }
+        lastfm(["now", r.artist, r.title])
+        listened.restart()
+    }
+    Timer {
+        id: listened
+        interval: 45000
+        onTriggered: {
+            const p = root.pending
+            if (!p || SongState.title !== p.title || root.scrobblesItself(p.title)) return
+            root.lastKey = p.artist + "\u0000" + p.title; root.lastTime = Date.now()
+            root.lastfm(["scrobble", p.artist, p.title, String(p.start)])
+        }
     }
 
     function put(title, artist, cover) {
@@ -147,6 +179,7 @@ Scope {
             if (!root.watching) return
             if (r.found || r.error) root.result = r
             root.show(r)
+            if (r.found) root.scrobble(r)
             if (r.found) SongState.heard = { channel: root.channel, title: r.title, artist: r.artist, cover: r.cover || "" }
             if (r.found) root.remember("auto", r.title, r.artist, r.cover || "", r.number)
             if (!r.found && root.retries++ < 2) retry.restart()    // talk or an intro: try again shortly

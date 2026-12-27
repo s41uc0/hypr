@@ -1,5 +1,5 @@
 #!/bin/sh
-# Last.fm scrobbling for the Top 2000 player.
+# Last.fm scrobbling of recognised songs (SongPanel.qml).
 #   lastfm.sh auth                       one time: asks for your API key + secret, opens the approval page, saves a session
 #   lastfm.sh now ARTIST TITLE           "now playing"
 #   lastfm.sh scrobble ARTIST TITLE TS   scrobble (TS: unix time the song started)

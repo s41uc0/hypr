@@ -23,39 +23,12 @@ Item {
 
     function hhmm(v) { const d = new Date(v); return isNaN(d) ? "" : Qt.formatTime(d, "HH:mm") }
 
-    // Last.fm scrobbling (lastfm.sh; one time setup: run `quickshell/lastfm.sh auth`): "now playing" when a song starts
-    // while the player runs, a scrobble once it has been listened to for 45s (or the player starts mid-song and stays on)
-    property string scrobbled: ""
-    property real songStart: 0
-    function lastfm(args) { Quickshell.execDetached(["sh", Quickshell.shellPath("lastfm.sh")].concat(args)) }
-    function songKey() { return artist + "\u0000" + title }
-    onTitleChanged: { songStart = Math.floor(Date.now() / 1000); if (playing) nowPlaying() }
     // the stream is listened to in season (and while it plays), so the number is current also when the player is off
     onActiveChanged: {
         if (active) song.listen()
         else { again.stop(); song.stop(); misses = 0; artist = title = number = "" }
     }
     Component.onCompleted: if (active) song.listen()
-    onPlayingChanged: {
-        if (playing) nowPlaying()
-        else { listenStart = 0; listenKey = "" }
-    }
-    function nowPlaying() { if (artist !== "" && title !== "") lastfm(["now", artist, title]) }
-    Timer {
-        interval: 5000; running: root.playing; repeat: true
-        onTriggered: {
-            const k = root.songKey()
-            if (root.artist === "" || root.title === "" || root.scrobbled === k) return
-            if (!root.listenStart || root.listenKey !== k) { root.listenKey = k; root.listenStart = Date.now(); return }
-            if (Date.now() - root.listenStart >= 45000) {
-                root.scrobbled = k
-                root.lastfm(["scrobble", root.artist, root.title, String(Math.floor(root.listenStart / 1000))])
-            }
-        }
-    }
-    property string listenKey: ""
-    property real listenStart: 0
-
     function toggle() { playing = !playing; if (!playing) video = false }
     function toggleVideo() { video = !video; if (video) playing = true }
 
