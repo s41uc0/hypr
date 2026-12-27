@@ -91,6 +91,7 @@ Scope {
                         level: net.signal / 100
                         detail: net.security === "" ? "open" : ""
                         action: net.saved ? "forget" : ""
+                        confirm: true
                         onClicked: {
                             if (net.active) Net.disconnectWifi()
                             else if (net.security !== "" && !net.saved) { win.pending = net.ssid; pass.text = ""; pass.forceActiveFocus() }

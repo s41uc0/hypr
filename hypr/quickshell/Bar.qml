@@ -26,7 +26,7 @@ Variants {
 
         property string submap: ""
         // a keyboard mode (resize, session): the bar turns red and says which
-        readonly property string modeName: submap === "resize" ? "RESIZE" : submap === "session" ? "SESSION" : ""
+        readonly property string modeName: submap === "resize" ? "RESIZE" : submap === "session" ? "SESSION   L lock   SHIFT+E exit   SHIFT+R reboot   SHIFT+S power off" : ""
         Connections {
             target: Hyprland
             function onRawEvent(e) {
@@ -454,11 +454,11 @@ Variants {
                 }
             }
 
-            // notifications: only there while some wait; the centre opens under it
+            // notifications: only there while some are unread; the centre opens under it
             Stat {
-                visible: Notifs.count > 0
-                text: "\uf0f3 " + Notifs.count
-                color: Theme.bright
+                visible: Notifs.unread > 0 || (Notifs.centreOpen && Notifs.bellCount > 0)
+                text: "\uf0f3 " + Notifs.bellCount
+                color: Notifs.unread > 0 ? Theme.bright : Theme.dim
                 font.pixelSize: 18
                 opacity: 0.8
                 MouseArea {
@@ -497,7 +497,7 @@ Variants {
                     onWheel: w => {
                         if (!bar.sink || !bar.sink.audio) return
                         const v = bar.sink.audio.volume + (w.angleDelta.y > 0 ? 0.05 : -0.05)
-                        bar.sink.audio.volume = Math.max(0, Math.min(2, v))
+                        bar.sink.audio.volume = Math.max(0, Math.min(1.5, v))
                     }
                 }
             }

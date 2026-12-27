@@ -188,7 +188,8 @@ def set_status(e, state):
     if not title:
         title = window([p for p, _ in ancestors()])[0]
     write(status_path(e["session"]), {"session": e["session"], "project": e["project"], "title": title,
-                                      "tool": e["tool"], "line": e["line"], "state": state, "time": time.time()})
+                                      "tool": e["tool"], "line": e["line"], "detail": e.get("detail", e["line"]),
+                                      "state": state, "time": time.time()})
 
 
 def log_auto(data):

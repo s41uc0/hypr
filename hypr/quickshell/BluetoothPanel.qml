@@ -98,6 +98,7 @@ Scope {
                         lit: modelData.connected
                         detail: root.detail(modelData)
                         action: "forget"
+                        confirm: true
                         onClicked: modelData.connected ? modelData.disconnect() : modelData.connect()
                         onSecondary: modelData.forget()
                     }

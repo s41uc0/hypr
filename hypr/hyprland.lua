@@ -151,7 +151,7 @@ bind(mod .. " + CTRL + " .. alt .. " + H", hl.dsp.exec_cmd("hypr-help"), "show t
 
 ---------------------------------------------------------------- audio / brightness
 local fn = { locked = true, repeating = true }
-bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 2 @DEFAULT_AUDIO_SINK@ 10%+"), "volume up", fn)
+bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 10%+"), "volume up", fn)
 bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%-"), "volume down", fn)
 bind("XF86AudioMute",         hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), "mute speakers", { locked = true })
 bind("XF86AudioMicMute",      hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), "mute microphone", { locked = true })
@@ -330,12 +330,16 @@ hl.define_submap("resize", function()
 end)
 
 ---------------------------------------------------------------- session mode (SUPER+S)
+-- exit, reboot and power off ask first: the question, then the command for "Yes"
+local function ask(question, command)
+    return hl.dsp.exec_cmd([[test "$(printf 'No\nYes' | fuzzel --dmenu -p ']] .. question .. [[ ')" = Yes && ]] .. command)
+end
 bind(mod .. " + S", hl.dsp.submap("session"), "session mode (lock, exit, reboot, poweroff)")
 hl.define_submap("session", "reset", function()
     bind("L",         hl.dsp.exec_cmd(lock),                  "lock")
-    bind("SHIFT + E", hl.dsp.exit(),                          "exit Hyprland")
-    bind("SHIFT + R", hl.dsp.exec_cmd("systemctl reboot"),    "reboot")
-    bind("SHIFT + S", hl.dsp.exec_cmd("systemctl poweroff -i"), "power off")
+    bind("SHIFT + E", ask("Exit Hyprland?", [[hyprctl dispatch 'hl.dsp.exit()']]), "exit Hyprland (asks first)")
+    bind("SHIFT + R", ask("Reboot?", "systemctl reboot"),           "reboot (asks first)")
+    bind("SHIFT + S", ask("Power off?", "systemctl poweroff -i"),   "power off (asks first)")
     bind("Return",    hl.dsp.submap("reset"),                 "leave session mode")
     bind("Escape",    hl.dsp.submap("reset"),                 "leave session mode")
 end)

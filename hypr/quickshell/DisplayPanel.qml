@@ -22,11 +22,16 @@ Scope {
         function primary(name: string): void { DisplayState.setPrimary(name) }
         function assign(n: int): void { DisplayState.assign(n) }
         function resetAssignments(): void { DisplayState.resetAssignments() }
+        function keep(): void { DisplayState.keep() }
+        function revert(): void { DisplayState.revert() }
         function state(): string {
             return DisplayState.monitors.map(m => m.name + " " + (m.disabled ? "off" : m.mode + " " + m.x + "," + m.y + " x" + m.scale
                 + (m.mirror ? " mirror of " + m.mirror : "") + (m.name === DisplayState.primaryName ? " primary" : ""))).join("\n")
         }
     }
+
+    // "Keep it" / "Revert" on every screen while a change is on trial
+    DisplayConfirm {}
 
     // while the panel is open each of several screens says which one it is, bottom right: the name the panel and
     // the map use, and below it what the monitor calls itself (make, model, serial)
@@ -93,11 +98,23 @@ Scope {
         anchorName: "display"
         open: DisplayState.panelOpen
         onDismissed: DisplayState.panelOpen = false
-        onOpened: tabs.focusLit()
+        onOpened: if (DisplayState.unkept) keepButton.forceActiveFocus(); else tabs.focusLit()
         implicitWidth: 500
         implicitHeight: Math.min(640, col.implicitHeight + 2 * padding)
 
+        // a new trial puts the keyboard on "Keep it"; further changes leave it where it is
+        Connections {
+            target: DisplayState
+            function onUnkeptChanged() {
+                if (!win.open) return
+                if (DisplayState.unkept) Qt.callLater(() => keepButton.forceActiveFocus())
+                else Qt.callLater(win.takeFocus)
+            }
+        }
+
         Flickable {
+            // Escape takes an unkept change back before it closes the panel
+            Keys.onEscapePressed: e => { if (DisplayState.unkept) DisplayState.revert(); else e.accepted = false }
             anchors.fill: parent
             contentHeight: col.implicitHeight
             clip: true
@@ -116,6 +133,14 @@ Scope {
                     Item { Layout.fillWidth: true }
                     PanelButton { visible: DisplayState.multi; text: "extend"; onClicked: DisplayState.extendAll() }
                     PanelButton { visible: DisplayState.multi; text: "mirror"; onClicked: DisplayState.mirrorAll() }
+                }
+
+                RowLayout {
+                    visible: DisplayState.unkept
+                    Layout.fillWidth: true
+                    spacing: 6
+                    PanelButton { id: keepButton; text: "Keep it"; Layout.fillWidth: true; Layout.preferredWidth: 1; onClicked: DisplayState.keep() }
+                    PanelButton { text: "Revert · " + DisplayState.secondsLeft + " s"; Layout.fillWidth: true; Layout.preferredWidth: 1; onClicked: DisplayState.revert() }
                 }
 
             // the screens as they sit next to each other: drag one to move it, like in windows;

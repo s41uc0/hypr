@@ -41,3 +41,4 @@ PanelButton 1.0 PanelButton.qml
 PanelRow 1.0 PanelRow.qml
 singleton ApproveState ApproveState.qml
 ApprovePanel ApprovePanel.qml
+DisplayConfirm DisplayConfirm.qml

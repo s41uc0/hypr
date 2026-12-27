@@ -7,7 +7,8 @@ import QtQuick.Layouts
 
 // The card for Claude Code permission requests, top right on the focused screen. It appears without
 // taking the keyboard; SUPER+] approves, SUPER+[ denies, and after that it holds the keyboard while
-// more are waiting. In auto-approve mode (SUPER+SHIFT+]) a click-through status card replaces it.
+// more are waiting. In auto-approve mode (SUPER+SHIFT+]) a status card replaces it, which cannot be
+// closed; hovering a line shows the whole command.
 Scope {
     id: root
     readonly property var screenNow: Quickshell.screens.find(s => Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name) ?? Quickshell.screens[0]
@@ -227,7 +228,7 @@ Scope {
         }
     }
 
-    // auto-approve: stays until the mode is off, never takes the keyboard, clicks go through
+    // auto-approve: stays until the mode is off and never takes the keyboard
     PanelWindow {
         id: autoCard
         visible: ApproveState.auto
@@ -241,9 +242,12 @@ Scope {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "hypr-approve-auto"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        mask: Region {}
+        // the lines stand still while the pointer is on the card, so the one being read stays put
+        property var held: []
+        readonly property var lines: cardHover.hovered ? held : ApproveState.status
 
         Rectangle {
+            HoverHandler { id: cardHover; onHoveredChanged: if (hovered) autoCard.held = ApproveState.status }
             anchors.fill: parent
             color: Theme.bg
             border.color: "#bf616a"
@@ -256,11 +260,14 @@ Scope {
 
                 Label { text: "Auto-approving everything"; color: "#bf616a"; font.bold: true }
 
+                // by index: the list is read again twice a second, and the hovered line must survive that
                 Repeater {
-                    model: ApproveState.status.slice(0, 10)
+                    model: Math.min(10, autoCard.lines.length)
                     delegate: ColumnLayout {
                         id: line
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: autoCard.lines[index] ?? ({ project: "", title: "", state: "", time: 0, tool: "", line: "", detail: "" })
+                        HoverHandler { id: lineHover }
                         readonly property bool busy: modelData.state === "running"
                         readonly property int age: Math.max(0, ApproveState.now - modelData.time)
                         Layout.fillWidth: true
@@ -280,17 +287,35 @@ Scope {
                             }
                         }
                         Label {
+                            visible: !lineHover.hovered
                             Layout.fillWidth: true
                             color: line.busy ? Theme.bright : Theme.text
                             text: line.modelData.tool + "  " + line.modelData.line
+                        }
+                        // the whole of it; the wheel scrolls what does not fit
+                        Flickable {
+                            visible: lineHover.hovered
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(260, full.implicitHeight)
+                            contentHeight: full.implicitHeight
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            Label {
+                                id: full
+                                width: parent.width
+                                wrapMode: Text.WrapAnywhere
+                                elide: Text.ElideNone
+                                color: Theme.bright
+                                text: line.modelData.tool + "  " + (line.modelData.detail || line.modelData.line)
+                            }
                         }
                     }
                 }
 
                 Label {
-                    visible: ApproveState.status.length > 10
+                    visible: autoCard.lines.length > 10
                     color: Theme.dim
-                    text: "+ " + (ApproveState.status.length - 10) + " more"
+                    text: "+ " + (autoCard.lines.length - 10) + " more"
                 }
             }
         }

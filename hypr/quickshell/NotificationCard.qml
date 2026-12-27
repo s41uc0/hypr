@@ -7,10 +7,32 @@ Rectangle {
     id: card
     required property var notif
     property bool current: false   // picked with the keyboard
-    property bool popup: false   // popup: clicking only hides it; centre: clicking dismisses
+    property bool popup: false
     property bool expanded: false
     property bool canExpand: false   // set once the body has been truncated
-    signal closed()
+    signal opened()   // the card itself was clicked
+    signal closed()   // one of its action buttons was
+
+    // markdown (Claude sends it) as plain text; code is set aside first so nothing inside it is touched
+    function plain(text) {
+        const code = []
+        const keep = c => "\u0001" + (code.push(c) - 1) + "\u0001"
+        return (text || "")
+            .replace(/^[ \t]*```[^\n]*\n([\s\S]*?)(?:^[ \t]*```[ \t]*$\n?|(?![\s\S]))/gm, (m, c) => keep(c))
+            .replace(/`([^`\n]+)`/g, (m, c) => keep(c))
+            .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+            .replace(/!?\[([^\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1")
+            // table: drop the |---|---| line, put dots between the cells of the others
+            .replace(/^[ \t]*\|?[ \t:]*-{3,}[-| \t:]*\|[-| \t:]*(\n|$)/gm, "")
+            .replace(/^[ \t]*\|(.*?)\|?[ \t]*$/gm, (m, row) => row.split("|").map(c => c.trim()).join("  ·  "))
+            // emphasis only around whole words: a*b, *.txt, file_names_here and __init__ stay
+            .replace(/(^|[^\w*])\*\*(?!\s)([^\n]*?[^\s*])\*\*(?![\w*])/gm, "$1$2")
+            .replace(/(^|[^\w])__(?!\s)([^_\n]*\s[^_\n]*[^\s_])__(?!\w)/gm, "$1$2")
+            .replace(/(^|[^\w*])\*(?![\s*])([^*\n]*[^\s*])\*(?![\w*])/gm, "$1$2")
+            .replace(/(^|[^\w])~~(?!\s)([^~\n]*[^\s~])~~/gm, "$1$2")
+            .replace(/\u0001(\d+)\u0001/g, (m, i) => code[i])
+            .trim()
+    }
 
     implicitHeight: col.implicitHeight + 24
     color: Theme.bgAlt
@@ -19,7 +41,7 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
-        onClicked: card.closed()
+        onClicked: card.opened()
     }
 
     ColumnLayout {
@@ -31,7 +53,8 @@ Rectangle {
             Layout.fillWidth: true
             Text {
                 Layout.fillWidth: true
-                text: card.notif.summary
+                text: card.plain(card.notif.summary)
+                textFormat: Text.PlainText
                 color: Theme.bright
                 font.family: Theme.font
                 font.pixelSize: Theme.fontSize
@@ -52,7 +75,8 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: text !== ""
-            text: card.notif.body
+            text: card.plain(card.notif.body)
+            textFormat: Text.PlainText
             color: Theme.text
             font.family: Theme.font
             font.pixelSize: Theme.fontSize - 1

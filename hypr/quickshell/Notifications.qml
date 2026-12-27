@@ -38,6 +38,7 @@ Scope {
                     visible: Notifs.popupVisible(modelData)
                     Layout.preferredHeight: visible ? implicitHeight : 0
                     notif: modelData
+                    onOpened: Notifs.open(modelData, true)
                     onClosed: Notifs.hidePopup(modelData)
                     Timer {
                         running: pc.visible && pc.notif.urgency !== 2
@@ -61,7 +62,7 @@ Scope {
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
-        // arrows pick a notification, Enter or Delete dismisses it, shift+Delete clears all, Escape closes
+        // arrows pick a notification, Enter or Space opens it, Delete dismisses it, shift+Delete clears all, Escape closes
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
         onVisibleChanged: if (visible) { centreList.currentIndex = 0; centreList.forceActiveFocus() }
 
@@ -140,15 +141,17 @@ Scope {
                     Keys.onEscapePressed: Notifs.centreOpen = false
                     Keys.onUpPressed: { if (currentIndex <= 0) clearBtn.forceActiveFocus(); else decrementCurrentIndex() }
                     Keys.onPressed: e => {
-                        const dismiss = e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space || e.key === Qt.Key_Delete
-                        if (dismiss && (e.modifiers & Qt.ShiftModifier) && e.key === Qt.Key_Delete) { Notifs.clearAll(); e.accepted = true }
-                        else if (dismiss && currentItem) { currentItem.notif.dismiss(); e.accepted = true }
+                        const open = e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space
+                        if (e.key === Qt.Key_Delete && (e.modifiers & Qt.ShiftModifier)) { Notifs.clearAll(); e.accepted = true }
+                        else if (e.key === Qt.Key_Delete && currentItem) { currentItem.notif.dismiss(); e.accepted = true }
+                        else if (open && currentItem) { Notifs.open(currentItem.notif, false); e.accepted = true }
                     }
                     delegate: NotificationCard {
                         required property var modelData
                         width: ListView.view.width
                         notif: modelData
                         current: ListView.isCurrentItem && ListView.view.activeFocus
+                        onOpened: Notifs.open(modelData, false)
                         onClosed: modelData.dismiss()
                     }
                 }

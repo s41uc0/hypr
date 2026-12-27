@@ -67,6 +67,15 @@ Scope {
     property string pending: ""
     property double lastEmit: 0
 
+    // A change that can leave the user unable to see is on trial until "Keep it": it is not saved, and it
+    // goes back by itself when the countdown ends. { before (the layout before the first unkept change),
+    // order, list (what keep saves) }. `before` is also in displays.json (_trial), so a shell that
+    // restarts or crashes during the countdown puts it back.
+    property var trial: null
+    readonly property bool unkept: trial !== null
+    property int secondsLeft: 0
+    Timer { id: countdown; interval: 1000; repeat: true; onTriggered: if (--root.secondsLeft <= 0) root.revert() }
+
     function refresh() { query.running = true }
 
     function hash(s) {
@@ -86,7 +95,8 @@ Scope {
                 root.syncScreens()
                 rearrange.restart()
                 // not the one a layout of ours may raise itself: that would restore, apply, reload, ...
-                if (Date.now() - root.lastEmit > 5000) { root.restoredKey = ""; restoreSoon.restart() }
+                // a trial ends here too: what is saved is the layout from before it
+                if (Date.now() - root.lastEmit > 5000) { root.endTrial(); root.restoredKey = ""; restoreSoon.restart() }
             }
         }
     }
@@ -139,6 +149,9 @@ Scope {
                     x: m.x, y: m.y, w: m.width, h: m.height
                 }))
                 if (JSON.stringify(next) !== JSON.stringify(root.monitors)) root.monitors = next
+                // a screen came or went during a trial: the ones that are left go back
+                const names = l => l.map(m => m.name).sort().join()
+                if (root.trial && names(next) !== names(root.trial.before)) root.revert()
                 const key = root.keyOf(root.monitors)
                 if (key !== root.setKey) {
                     root.setKey = key
@@ -204,10 +217,10 @@ Scope {
         for (const m of placed) pos[m.name] = m.name === name ? p : { x: m.x, y: m.y }
         const minX = Math.min(...Object.values(pos).map(v => v.x)), minY = Math.min(...Object.values(pos).map(v => v.y))
         const list = monitors.map(m => pos[m.name] ? Object.assign({}, m, { x: pos[m.name].x - minX, y: pos[m.name].y - minY }) : Object.assign({}, m))
-        layoutOrder = list.slice().sort((a, b) => a.x - b.x).map(m => m.name)
-        emit(list)
+        const order = list.slice().sort((a, b) => a.x - b.x).map(m => m.name)
+        change(list)
+        layoutOrder = order
         monitors = list.slice().sort((a, b) => a.x - b.x)   // the map follows at once, the query confirms
-        remember(list)
         // workspace 1 goes to the new leftmost screen (hyprland.lua), once the layout has settled
         rearrange.restart()
     }
@@ -218,22 +231,26 @@ Scope {
             && m.transform === e.transform && m.mirror === e.mirror && (e.mirror || (m.x === e.x && m.y === e.y))))
     }
 
+    function rule(e) {
+        const q = JSON.stringify(e.name)
+        if (e.disabled) return "hl.monitor({ output = " + q + ", disabled = true })\n"
+        return "hl.monitor({ output = " + q + ", disabled = false, mode = " + JSON.stringify(e.mode)
+            + ", position = " + JSON.stringify(e.mirror ? "auto" : e.x + "x" + e.y)
+            + ", scale = " + e.scale + ", transform = " + e.transform
+            + ", mirror = " + JSON.stringify(e.mirror || "none") + " })\n"
+    }
+
     // Sends a layout to hyprland (an enabled screen says disabled = false and mirror = "none": without them a rule does not turn a screen back on or end a mirror): `entries` is [{ name, mode, scale, transform, x, y, disabled, mirror (a name) }].
-    // Only the screens that change are sent: every rule makes hyprland modeset that screen, and a
-    // DisplayLink screen does not like many of those at once.
-    function emit(entries) {
+    // Only the screens that change are sent (all of them with `force`): every rule makes hyprland modeset
+    // that screen, and a DisplayLink screen does not like many of those at once.
+    function emit(entries, force) {
         let code = ""
         // when a screen goes on or off or starts or stops mirroring, hyprland lays all of them out again from
         // the rules it has: then every screen is sent, not only the ones that changed
-        const all = entries.some(e => { const m = find(e.name); return m.disabled !== e.disabled || m.mirror !== e.mirror })
+        const all = force || entries.some(e => { const m = find(e.name); return m.disabled !== e.disabled || m.mirror !== e.mirror })
         for (const e of entries) {
             if (!all && sameAs(find(e.name), e)) continue
-            const q = JSON.stringify(e.name)
-            if (e.disabled) { code += "hl.monitor({ output = " + q + ", disabled = true })\n"; continue }
-            code += "hl.monitor({ output = " + q + ", disabled = false, mode = " + JSON.stringify(e.mode)
-                + ", position = " + JSON.stringify(e.mirror ? "auto" : e.x + "x" + e.y)
-                + ", scale = " + e.scale + ", transform = " + e.transform
-                + ", mirror = " + JSON.stringify(e.mirror || "none") + " })\n"
+            code += rule(e)
         }
         if (code === "") return
         lastEmit = Date.now()
@@ -269,10 +286,85 @@ Scope {
         // another set or order of screens in use: workspace 1 goes to the leftmost one again (hyprland.lua)
         const lineup = l => l.filter(m => !m.disabled && !m.mirror).sort((a, b) => a.x - b.x).map(m => m.name).join()
         const before = lineup(monitors.map(m => Object.assign({}, m)))
-        emit(list)
-        remember(list)
+        change(list)
         layoutOrder = list.map(m => m.name)
         if (lineup(list) !== before) rearrange.restart()
+    }
+
+    // a change made by hand: saved at once, unless it (or one before it) is on trial
+    function change(list) {
+        const risky = list.some(e => {
+            const m = find(e.name)
+            return m.disabled !== e.disabled || (!e.disabled && (m.mode !== e.mode || Math.abs(m.scale - e.scale) >= 0.01
+                || m.transform !== e.transform || m.mirror !== e.mirror))
+        })
+        let next = trial
+        if (risky && !next) {
+            // a restore still waiting would undo the change
+            restoreSoon.stop()
+            next = {
+                key: setKey,
+                order: layoutOrder.length > 0 ? layoutOrder.slice() : monitors.map(m => m.name),
+                before: monitors.map(m => ({ name: m.name, mode: m.mode, scale: m.scale, transform: m.transform,
+                                             x: m.x, y: m.y, disabled: m.disabled, mirror: m.mirror }))
+            }
+            write(Object.assign({}, saved, { _trial: next }))
+        }
+        emit(list)
+        if (!next) { remember(list); return }
+        if (risky) { secondsLeft = 10; countdown.restart() }
+        trial = Object.assign({}, next, { list: list })
+    }
+
+    function write(all) {
+        saved = all
+        store.setText(JSON.stringify(saved, null, 1))
+    }
+
+    function endTrial() {
+        countdown.stop()
+        trial = null
+        if (!saved._trial) return
+        const all = Object.assign({}, saved)
+        delete all._trial
+        write(all)
+    }
+
+    function keep() {
+        if (!trial) return
+        const list = trial.list
+        endTrial()
+        remember(list)
+    }
+
+    function revert() {
+        const t = trial
+        if (!t) return
+        endTrial()
+        putBack(t)
+    }
+
+    // the layout from before a trial
+    function putBack(t) {
+        // hyprland keeps the rule of a screen that left: without this it comes back with the unkept one
+        const gone = t.before.filter(e => !find(e.name)).map(rule).join("")
+        if (gone !== "") Quickshell.execDetached(["hyprctl", "eval", gone])
+        const entries = t.before.filter(e => find(e.name)).map(e => Object.assign({}, e))
+        if (entries.length === 0) return
+        // never leave the user without a screen
+        const none = !entries.some(e => !e.disabled)
+        for (const e of entries) {
+            if (none) e.disabled = false
+            if (none || (e.mirror && !find(e.mirror))) e.mirror = ""
+        }
+        // a change that is still on its way out (or not reported back yet) makes `monitors` out of date:
+        // drop what is waiting and send every screen
+        const stale = sendSoon.running || Date.now() - lastEmit < 1500
+        sendSoon.stop()
+        pending = ""
+        emit(entries, stale)
+        layoutOrder = t.order
+        rearrange.restart()
     }
 
     function remember(list) {
@@ -286,12 +378,20 @@ Scope {
         if (Object.keys(wsAssign).length > 0) set._ws = wsAssign
         const all = Object.assign({}, saved)
         all[keyOf(list)] = set
-        saved = all
-        store.setText(JSON.stringify(saved, null, 1))
+        delete all._trial
+        write(all)
     }
 
     // the saved layout of the screens that are attached now, if there is one and it is not what they show
     function restore() {
+        // the shell went away during a trial
+        const t = saved._trial
+        if (t && !trial && t.key === setKey) {
+            restoredKey = setKey
+            endTrial()
+            putBack(t)
+            return
+        }
         const set = saved[setKey]
         if (!set || monitors.length < 2 || restoredKey === setKey) return
         const byId = {}
@@ -321,8 +421,7 @@ Scope {
         if (primaryId !== "") set._primary = primaryId; else delete set._primary
         if (Object.keys(wsAssign).length > 0) set._ws = wsAssign; else delete set._ws
         all[setKey] = set
-        saved = all
-        store.setText(JSON.stringify(saved, null, 1))
+        write(all)
     }
 
     // the primary screen: click again to have none (then the leftmost gets workspace 1)
