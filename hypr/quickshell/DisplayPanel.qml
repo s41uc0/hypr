@@ -7,7 +7,7 @@ import "controls"
 
 // Display panel under the bar (SUPER+D, or the bar icon with several screens): per screen resolution
 // and refresh rate, scale and rotation; with several screens also on/off, primary, mirror, a map to
-// arrange them and presets for all of them. Casting has its own panel (CastPanel.qml).
+// arrange them and presets for all of them; a virtual screen can be removed. Casting has its own panel (CastPanel.qml).
 Scope {
     id: root
 
@@ -19,6 +19,7 @@ Scope {
         function mirrorAll(): void { DisplayState.mirrorAll() }
         function only(name: string): void { DisplayState.only(name) }
         function power(name: string): void { DisplayState.toggle(name) }
+        function remove(name: string): void { DisplayState.remove(name) }
         function mirror(name: string): void { DisplayState.toggleMirror(name) }
         function primary(name: string): void { DisplayState.setPrimary(name) }
         function assign(n: int): void { DisplayState.assign(n) }
@@ -328,6 +329,13 @@ Scope {
                                     font.bold: true
                                 }
                                 PanelLabel { Layout.fillWidth: true; text: card.mon.desc; color: Theme.dim }
+                                DangerButton {
+                                    visible: card.mon.headless === true && DisplayState.removable(card.mon.name)
+                                    onConfirmed: {
+                                        DisplayState.remove(card.mon.name)
+                                        win.takeFocus()   // this button goes with its screen
+                                    }
+                                }
                                 Switch {
                                     visible: DisplayState.multi
                                     checked: !card.off

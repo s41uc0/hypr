@@ -82,8 +82,8 @@ Variants {
 
         SystemClock { id: clock; precision: SystemClock.Minutes }
 
-        // middle: date and time, the bell on its left and cast on its right (tucked away until they matter).
-        // Hovering there also slides out the clipboard further left and the tray icons further right.
+        // middle: date and time, the bell on its left; what is playing and cast on its right (tucked away until they matter).
+        // Hovering there also slides out the clipboard further left, and the displays and tray icons further right.
         Item {
             id: mid
             anchors.fill: parent
@@ -159,7 +159,7 @@ Variants {
             BarItem {
                 id: castItem
                 name: "cast"
-                x: clockItem.x + clockItem.width
+                x: songItem.x + songItem.width
                 height: parent.height
                 tucked: !(mid.show || CastState.casting || CastState.panelOpen)
                 plain: CastState.casting    // the green icon says it
@@ -180,7 +180,7 @@ Variants {
                 readonly property bool art: !scanning && SongState.shownTitle !== "" && songCover.status === Image.Ready
                 // only there while there is a song or a search; else it comes out with the slide-outs (hover, SUPER)
                 readonly property bool shown: mid.show || scanning || SongState.shownTitle !== "" || SongState.open
-                x: castItem.x + castItem.width
+                x: clockItem.x + clockItem.width
                 width: shown ? songRow.width + 8 : 0
                 opacity: shown ? 1 : 0
                 visible: width > 0
@@ -293,8 +293,9 @@ Variants {
                         anchors.verticalCenter: parent.verticalCenter
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 450 } }
-                        // gives way to the right-hand row
-                        readonly property real room: Math.max(60, Math.min(220, status.x - songItem.x - 40))
+                        // gives way to the right-hand row, leaving space for what follows: cast, displays, tray
+                        readonly property real room: Math.max(60, Math.min(220, status.x - songItem.x - 40
+                            - 36 - (DisplayState.multi ? 36 : 0) - rightRow.implicitWidth))
                         id: songText
                         Text {
                             width: Math.min(implicitWidth, songText.room); elide: Text.ElideRight
@@ -321,11 +322,26 @@ Variants {
                 BarSlot { name: "song" }
             }
 
+            // displays: only with more than one screen attached
+            BarItem {
+                id: displayItem
+                name: "display"
+                x: castItem.x + castItem.width
+                height: parent.height
+                tucked: !((DisplayState.multi && mid.show) || DisplayState.panelOpen)
+                lit: DisplayState.panelOpen
+                onClicked: {
+                    if (DisplayState.panelOpen) DisplayState.panelOpen = false
+                    else CastState.show("displays")
+                }
+                Icon { path: Icons.display; size: 17; color: Theme.bright }
+            }
+
             Item {
                 id: rightSlide
-                x: songItem.x + songItem.width
+                x: displayItem.x + displayItem.width
                 height: parent.height
-                width: mid.show ? rightRow.implicitWidth : 0
+                width: mid.show ? Math.max(0, Math.min(rightRow.implicitWidth, status.x - x)) : 0
                 clip: true
                 opacity: mid.show ? 1 : 0
                 visible: width > 0
@@ -430,7 +446,7 @@ Variants {
             }
         }
 
-        // right, left to right: Top 2000, progress, volume, displays, Bluetooth, Wi-Fi, battery;
+        // right, left to right: Top 2000, progress, volume, Bluetooth, Wi-Fi, battery;
         // the stats are on the desktop (DesktopStats.qml)
         RowLayout {
             id: status
@@ -443,14 +459,15 @@ Variants {
                 visible: Top2000State.season || Top2000State.playing   // still there to stop it after midnight
                 Layout.fillHeight: true
                 inRow: true
-                padding: Theme.xs
+                padding: 0
                 onClicked: {
                     Top2000State.anchorX = mapToItem(null, width / 2, 0).x
                     Top2000State.open = !Top2000State.open
                 }
                 Rectangle {
-                    implicitWidth: top2000Text.implicitWidth + 2 * Theme.m
-                    implicitHeight: 24
+                    // the whole item, edge to edge
+                    implicitWidth: Math.max(36, top2000Text.implicitWidth + 2 * Theme.m)
+                    implicitHeight: bar.height
                     // listening: filled NPO Radio 2 red; otherwise just the red outline
                     color: Top2000State.playing ? "#e6001e" : "transparent"
                     border.color: "#e6001e"
@@ -531,20 +548,6 @@ Variants {
                 }
             }
 
-            // displays: only with more than one screen attached
-            BarItem {
-                name: "display"
-                Layout.fillHeight: true
-                inRow: true
-                tucked: !(DisplayState.multi || DisplayState.panelOpen)
-                lit: DisplayState.panelOpen
-                onClicked: {
-                    if (DisplayState.panelOpen) DisplayState.panelOpen = false
-                    else CastState.show("displays")
-                }
-                Icon { path: Icons.display; size: 17; color: Theme.bright }
-            }
-
             // bluetooth: orange while connecting, bright with a device, dim and struck through when off
             BarItem {
                 id: btItem
@@ -566,39 +569,38 @@ Variants {
                 }
             }
 
-            // the network panel: wifi signal, with T (tailscale) and M (mullvad) under it while those are up
+            // the network panel: wifi signal, with T (tailscale) left and M (mullvad) right of it while those are up
             BarItem {
                 name: "net"
                 Layout.fillHeight: true
                 inRow: true
                 minWidth: 40
-                padding: Theme.xs
+                padding: 0
                 lit: Net.panelOpen
                 onClicked: Net.panelOpen = !Net.panelOpen
-                Column {
+                Item {
+                    implicitWidth: 40
+                    implicitHeight: 18
                     Icon {
-                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.centerIn: parent
                         path: !Net.wifiOn || Net.wifiSsid === "" ? Icons.wifiOff : Net.wifiSignal < 0.4 ? Icons.wifiWeak : Icons.wifi
                         size: 18
                         stroke: 2.4
                         color: Net.wifiSsid !== "" ? Theme.bright : Theme.dim
                     }
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        height: 11
-                        spacing: Theme.xs
-                        Repeater {
-                            model: (Net.tailscaleUp ? ["T"] : []).concat(Net.mullvadUp ? ["M"] : [])
-                            delegate: Text {
-                                required property string modelData
-                                height: 11
-                                verticalAlignment: Text.AlignVCenter
-                                text: modelData
-                                color: Theme.live
-                                font.family: Theme.barFont
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                            }
+                    Repeater {
+                        model: (Net.tailscaleUp ? ["T"] : []).concat(Net.mullvadUp ? ["M"] : [])
+                        delegate: Text {
+                            required property string modelData
+                            x: modelData === "T" ? 0 : parent.width - width
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 11
+                            horizontalAlignment: Text.AlignHCenter
+                            text: modelData
+                            color: Theme.live
+                            font.family: Theme.barFont
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
                         }
                     }
                 }

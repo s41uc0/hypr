@@ -105,14 +105,6 @@ ColumnLayout {
         current: CastState.source
         onPicked: id => CastState.source = id
     }
-    Switch {
-        visible: !section.card && CastState.mode === "window"
-        Layout.fillWidth: true
-        text: "Hide from desktop"
-        checked: CastState.hideWindow
-        onToggled: CastState.hideWindow = !CastState.hideWindow
-    }
-
     ColumnLayout {
         visible: !section.card
         Layout.fillWidth: true

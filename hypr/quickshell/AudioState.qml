@@ -249,11 +249,13 @@ Scope {
     property var routedAt: ({})         // stream id -> when
     function syncHidden() {
         const hidden = cfg.system.channels.filter(ch => ch.kind === "app" && ch.hidden).map(ch => ch.key)
-        anyHidden = hidden.length > 0
-        const sink = byName["hypr_discard"]
+        anyHidden = hidden.length > 0 || windowApps.length > 0
+        const discard = byName["hypr_discard"]
         const now = Date.now()
         for (const n of playbacks) {
-            const away = hidden.includes(appName(n))
+            const cast = windowApps.includes(appName(n))
+            const sink = cast ? byName["hypr_cast_win"] : discard
+            const away = cast || hidden.includes(appName(n))
             if (away && sink) {
                 // send it again when the discard sink was recreated, or when it is playing somewhere else anyway
                 const peer = peerOf(n, true)
@@ -300,6 +302,24 @@ Scope {
             castHidden = []; castMuted = []
             mutate(c => castUndo(c, back, unmute))
         }
+    }
+    // Casting a window: its programs play into the cast's silent output instead (syncHidden), and the copies of
+    // them in other outputs are muted, so they are heard on the TV and no longer here.
+    property var windowApps: []
+    function castApps(apps) {
+        if (apps.length === 0 && windowApps.length === 0) return
+        windowApps = apps
+        const mute = []
+        for (const o of cfg.outputs) for (const ch of o.channels) if (ch.kind === "app" && !ch.muted && apps.includes(ch.key)) mute.push({ oid: o.id, id: ch.id })
+        if (apps.length === 0) {
+            const unmute = castMuted
+            castMuted = []
+            if (unmute.length > 0) mutate(c => castUndo(c, [], unmute))
+        } else if (mute.length > 0) {
+            castMuted = castMuted.concat(mute)
+            mutate(c => { for (const m of mute) { const ch = pick(c, m.oid).channels.find(x => x.id === m.id); if (ch) ch.muted = true } })
+        }
+        syncHidden()
     }
     function castUndo(c, back, unmute) {
         for (const ch of c.system.channels) if (back.includes(ch.key) && ch.kind === "app") ch.hidden = false

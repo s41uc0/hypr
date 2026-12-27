@@ -12,7 +12,7 @@ import QtQuick
 Scope {
     id: root
     property bool panelOpen: false
-    // [{ id, name, desc, mode, modes, scale, transform, disabled, mirror, x, y, w, h }] in left to right order
+    // [{ id, name, desc, mode, modes, scale, transform, disabled, mirror, headless, x, y, w, h }] in left to right order
     property var monitors: []
     readonly property int enabledCount: monitors.filter(m => !m.disabled).length
     // several outputs attached: without that there is nothing to arrange
@@ -148,6 +148,8 @@ Scope {
                     transform: m.transform,
                     disabled: m.disabled,
                     mirror: m.mirrorOf && m.mirrorOf !== "none" ? (nameOf[m.mirrorOf] || m.mirrorOf) : "",
+                    // a virtual screen (hyprctl output create headless): the only kind that can be removed
+                    headless: m.hardwareDetails?.backend === "headless",
                     x: m.x, y: m.y, w: m.width, h: m.height
                 }))
                 if (JSON.stringify(next) !== JSON.stringify(root.monitors)) root.monitors = next
@@ -451,6 +453,31 @@ Scope {
         wsAssign = ({})
         saveExtras()
         rearrange.restart()
+    }
+
+    // a virtual screen can be removed, as long as another screen stays in use
+    function removable(name) {
+        const m = find(name)
+        return !!m && m.headless && placed.some(o => o.name !== name)
+    }
+
+    property var removing: []
+    function remove(name) {
+        if (!removable(name) || removing.includes(name)) return
+        removing = removing.concat(name)
+        // like a screen that goes off: its bar lets go of the capture first
+        releasing = releasing.concat(name)
+        removeSoon.restart()
+        unrelease.restart()
+    }
+    Timer {
+        id: removeSoon
+        interval: 800
+        onTriggered: {
+            for (const n of root.removing) Quickshell.execDetached(["hyprctl", "output", "remove", n])
+            root.removing = []
+            refresh.restart()
+        }
     }
 
     function toggle(name) { apply({ [name]: { disabled: !find(name).disabled, mirror: "" } }) }

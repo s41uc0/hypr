@@ -33,7 +33,8 @@ Item {
     // what is being sent, in words (the panel's card)
     readonly property string castWhat: {
         const at = castSource.indexOf(":"), kind = castSource.slice(0, at), src = castSource.slice(at + 1)
-        if (kind === "audio") return sourceName(src) + (npPlayer && npPlayer.trackTitle ? " · " + npPlayer.trackTitle : "")
+        const title = npHeard ? npHeard.title : npPlayer ? npPlayer.trackTitle : ""
+        if (kind === "audio") return sourceName(src) + (title ? " · " + title : "")
         if (kind === "window") return castTitle
         if (kind === "monitor") return "new screen, " + monitorSize.replace("x", " × ")
         return Quickshell.screens.length > 1 ? "screen " + src : "this screen"
@@ -53,7 +54,6 @@ Item {
     property string monitorSize: "1920x1080"
     property bool metadata: true       // what is playing (title, cover, ...) on the receiver of an audio cast
     property bool spectro: true        // the spectrogram on the receiver of an audio cast (switched live)
-    property bool hideWindow: true     // a cast window leaves the desktop (to a virtual screen) while it is cast
     property var windows: []           // the open windows: { address, title, class }
     property string castTitle: ""      // of the window being cast
     function listWindows() { lister.running = true }
@@ -91,7 +91,7 @@ Item {
     onPanelOpenChanged: if (panelOpen) { DisplayState.panelOpen = false; prepare(); scan() }
     Connections { target: AudioState; function onPanelOpenChanged() { if (AudioState.panelOpen) root.scan() } }
 
-    readonly property string spec: mode === "audio" ? "audio:" + source : mode === "screen" ? "screen:" + source : mode === "window" ? "window:" + source + (hideWindow ? ":1" : ":0") : "monitor:" + monitorSize
+    readonly property string spec: mode === "audio" ? "audio:" + source : mode === "screen" ? "screen:" + source : mode === "window" ? "window:" + source : "monitor:" + monitorSize
 
     // Starting a cast while one runs: the same device and an audio channel to an audio channel on a Chromecast (our own receiver
     // page) switches live: cast.py is told the new source and the page reconnects its streams, the TV app stays. Anything else
@@ -134,7 +134,7 @@ Item {
         if (castOid !== "") AudioState.castMute(castOid, true)
         castSource = mode + ":" + source
         // a screen: the sound goes along (and goes quiet here), through a silent output that becomes the default first
-        // a window takes only its own program's sound (cast.py)
+        // a window takes only its own program's sound (cast.py says which, the mixer moves it)
         if (mode === "screen" || mode === "monitor") { AudioState.castRedirect = true; startSoon.restart() } else caster.running = true
     }
     function stop() {
@@ -145,7 +145,7 @@ Item {
     }
     function ended() {
         castKey = ""; castName = ""; castSource = ""; live = false; tvVolume = -1; volumeSoon.stop()
-        AudioState.castRedirect = false; AudioState.castMute("", false); castOid = ""
+        AudioState.castRedirect = false; AudioState.castMute("", false); AudioState.castApps([]); castOid = ""
         if (nextDev) nextStart.restart()
     }
     // the cast that ends needs a moment to let go of the port (only 8080 is open in the firewall) before the next one starts
@@ -185,7 +185,6 @@ Item {
                 const d = JSON.parse(text())
                 if (typeof d.spectro === "boolean") root.spectro = d.spectro
                 if (typeof d.metadata === "boolean") root.metadata = d.metadata
-                if (typeof d.hideWindow === "boolean") root.hideWindow = d.hideWindow
                 if (["screen", "monitor", "window", "audio"].includes(d.mode) && !root.casting) root.setMode(d.mode)
             } catch (e) {}
             root.loaded = true
@@ -195,8 +194,7 @@ Item {
     onSpectroChanged: if (loaded) saveSoon.restart()
     onMetadataChanged: if (loaded) saveSoon.restart()
     onModeChanged: if (loaded) saveSoon.restart()
-    onHideWindowChanged: if (loaded) saveSoon.restart()
-    Timer { id: saveSoon; interval: 300; onTriggered: prefs.setText(JSON.stringify({ spectro: root.spectro, metadata: root.metadata, mode: root.mode, hideWindow: root.hideWindow })) }
+    Timer { id: saveSoon; interval: 300; onTriggered: prefs.setText(JSON.stringify({ spectro: root.spectro, metadata: root.metadata, mode: root.mode })) }
 
     Process {
         id: scanner
@@ -250,8 +248,19 @@ Item {
         const other = activeKeys.some(k => { const p = AudioState.playerFor(k); return !p || !p.isPlaying })
         return other ? null : found
     }
+    // The song automatic recognition hears in what is cast, unless a playing program says itself what (title and
+    // artist; a radio stream often names only the station). The same channel, or for the system output a mixer output
+    // that plays into it.
+    readonly property var npHeard: {
+        const h = SongState.heard, p = npPlayer
+        if (!h || !castingAudio || (p && p.isPlaying && p.trackTitle && p.trackArtist)) return null
+        const cast = castOid === "" ? "system" : "hypr_out_" + castOid
+        if (h.channel === cast) return h
+        return cast === "system" && AudioState.cfg.system.channels.some(ch => ch.kind === "out" && !ch.muted && "hypr_out_" + ch.key === h.channel) ? h : null
+    }
     function npObject() {
-        const p = npPlayer
+        const h = npHeard, p = npPlayer
+        if (h) return { channel: npChannel, title: h.title, artist: h.artist, album: "", art: h.cover, spectro: spectro, metadata: metadata, playing: true, pos: 0, len: 0 }
         return { channel: npChannel, title: p ? p.trackTitle : "", artist: p ? p.trackArtist : "", album: p ? p.trackAlbum : "",
                  art: p ? String(p.trackArtUrl || "") : "", spectro: spectro, metadata: metadata, playing: p ? p.isPlaying : false, pos: p ? p.position : 0, len: p ? p.length : 0 }
     }
@@ -266,6 +275,7 @@ Item {
         stdout: SplitParser {
             onRead: data => {
                 if (data.startsWith("casting")) root.live = true
+                else if (data.startsWith("apps ")) AudioState.castApps(JSON.parse(data.slice(5)))
                 else if (data.startsWith("error")) root.status = data
                 else if (data.startsWith("volume ")) {
                     if (volumeSoon.running) return   // the user's own change is on its way

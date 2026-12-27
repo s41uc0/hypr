@@ -137,6 +137,7 @@ Scope {
             if (!root.watching) return
             if (r.found || r.error) root.result = r
             root.show(r)
+            if (r.found) SongState.heard = { channel: root.channel, title: r.title, artist: r.artist, cover: r.cover || "" }
             if (r.found) root.remember("auto", r.title, r.artist, r.cover || "", r.number)
             if (!r.found && root.retries++ < 2) retry.restart()    // talk or an intro: try again shortly
         }
@@ -148,11 +149,11 @@ Scope {
         stdout: SplitParser {
             onRead: line => {
                 if (line === "change") { root.retries = 0; retry.stop(); autoRec.listen() }
-                else if (line === "silent") { retry.stop(); root.put("", "", "") }
+                else if (line === "silent") { retry.stop(); root.put("", "", ""); SongState.heard = null }
             }
         }
     }
-    function restartAuto() { retry.stop(); autoRec.stop(); watcher.running = false; Qt.callLater(sync) }
+    function restartAuto() { SongState.heard = null; retry.stop(); autoRec.stop(); watcher.running = false; Qt.callLater(sync) }
     function sync() { watcher.running = watching }
     onWatchingChanged: restartAuto()
     // the channel may not be there yet (login, mixer restart)
