@@ -38,3 +38,7 @@ singleton CastState CastState.qml
 CastPanel CastPanel.qml
 singleton BarAnchor BarAnchor.qml
 CastSection CastSection.qml
+Panel 1.0 Panel.qml
+PanelLabel 1.0 PanelLabel.qml
+PanelButton 1.0 PanelButton.qml
+PanelRow 1.0 PanelRow.qml
