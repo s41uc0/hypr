@@ -11,7 +11,8 @@ Scope {
         visible: !Notifs.centreOpen && popups.anyVisible
         screen: DisplayState.primaryScreen
         anchors { top: true; right: true }
-        margins { top: Theme.barHeight + 8; right: 12 }
+        // below the Claude permission card (ApprovePanel.qml) while there is one
+        margins { top: Theme.barHeight + 8 + ApproveState.cardHeight; right: 12 }
         implicitWidth: 340
         implicitHeight: popups.implicitHeight
         color: "transparent"
