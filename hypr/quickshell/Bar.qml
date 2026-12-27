@@ -386,7 +386,7 @@ Variants {
             x: Theme.s
             height: parent.height
             width: spaceRow.width
-            readonly property int cell: 30
+            readonly property int cell: 34
             readonly property int at: bar.wsIds.indexOf(bar.shownId)
             Row {
                 id: spaceRow
@@ -409,19 +409,20 @@ Variants {
                             id: wsIcon
                             visible: ws.app !== undefined
                             anchors.centerIn: parent
-                            anchors.horizontalCenterOffset: -2    // room for the number
+                            anchors.horizontalCenterOffset: -4    // room for the number
                             size: 16
                             opacity: ws.active ? 1 : 0.65
                             name: ws.entry ? ws.entry.icon : (ws.app ? ws.app.name.toLowerCase() : "")
                         }
                         // on the icon's bottom right corner, plain: nothing to act on, unlike a Badge
                         Text {
-                            x: ws.app !== undefined ? wsIcon.x + wsIcon.width - 1 : (parent.width - width) / 2
-                            y: ws.app !== undefined ? wsIcon.y + wsIcon.height - height + 4 : (parent.height - height) / 2
+                            x: ws.app !== undefined ? wsIcon.x + wsIcon.width : (parent.width - width) / 2
+                            y: ws.app !== undefined ? wsIcon.y + wsIcon.height - height + 5 : (parent.height - height) / 2
                             text: ws.wsId
-                            color: ws.active ? Theme.bright : Theme.dim
+                            color: ws.active ? Theme.bright : ws.app !== undefined ? Theme.text : Theme.dim
                             font.family: Theme.barFont
-                            font.pixelSize: ws.app !== undefined ? Theme.fontSmall - 1 : Theme.fontSize
+                            font.pixelSize: ws.app !== undefined ? Theme.fontSmall + 1 : Theme.fontSize
+                            font.weight: ws.app !== undefined ? Font.DemiBold : Font.Normal
                         }
                         MouseArea {
                             id: wsMouse
