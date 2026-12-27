@@ -143,7 +143,7 @@ Variants {
 
             Item {
                 id: leftSlide
-                x: castItem.x - width
+                x: displayItem.x - width
                 height: parent.height
                 width: clip.implicitWidth
                 BarItem {
@@ -159,7 +159,7 @@ Variants {
             BarItem {
                 id: castItem
                 name: "cast"
-                x: displayItem.x - width
+                x: bellItem.x - width
                 height: parent.height
                 tucked: !(mid.show || CastState.casting || CastState.panelOpen)
                 plain: CastState.casting    // the green icon says it
@@ -326,7 +326,7 @@ Variants {
             BarItem {
                 id: displayItem
                 name: "display"
-                x: bellItem.x - width
+                x: castItem.x - width
                 height: parent.height
                 tucked: !(mid.show || DisplayState.panelOpen)
                 lit: DisplayState.panelOpen
