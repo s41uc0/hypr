@@ -33,7 +33,7 @@ Scope {
 
     function listen(source) {
         if (rec.busy) return
-        rec.source = source
+        rec.source = source === "speakers" && castSink !== "" ? castSink : source
         result = null
         rec.listen()
     }
@@ -128,7 +128,17 @@ Scope {
 
     // else watch the channel (on this computer only) and scan when the song may have changed
     readonly property bool watching: saved.auto && channel !== "" && own === null
-    readonly property string source: channel === "system" ? "speakers" : "sink:" + channel
+    // a cast takes the sound away from here: a window's program plays into the cast's own output (and its copies in
+    // the channels are muted), a cast output keeps it to itself. Then that is where the music is to be heard.
+    readonly property string castSink: AudioState.windowApps.length > 0 ? "sink:hypr_cast_win"
+        : CastState.castingAudio && CastState.castOid !== "" ? "sink:hypr_out_" + CastState.castOid : ""
+    function appsOf(o) { return o ? o.channels.filter(c => c.kind === "app").map(c => c.key) : [] }
+    readonly property string source: {
+        const plain = channel === "system" ? "speakers" : "sink:" + channel
+        if (castSink === "" || channel === "system") return castSink || plain
+        const cast = AudioState.windowApps.length > 0 ? AudioState.windowApps : appsOf(AudioState.outById(CastState.castOid))
+        return appsOf(AudioState.outById(channel.slice(9))).some(k => cast.includes(k)) ? castSink : plain
+    }
     property int retries: 0
     SongRecognizer {
         id: autoRec
